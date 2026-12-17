@@ -1,9 +1,5 @@
 # Opening files, folder browsing and saved edits
 
-> **In flux.** This page describes `main` at `2cd070d`. Saved edits are being
-> moved from IndexedDB to files under `~/Documents/RawRush`. The "current
-> behaviour" sections will change; the browsing flow should not.
-
 ## Ways a photo gets opened
 
 All of them end up in `loadFile` (`Toolbar.tsx`):
@@ -13,7 +9,7 @@ All of them end up in `loadFile` (`Toolbar.tsx`):
 | Open button | `showOpenFilePicker` if present, else a hidden `<input type=file>` (`triggerFileInput`). In the Mac app, WKWebView answers with an `NSOpenPanel` (`runOpenPanelWith`) |
 | File ▸ Open… (⌘O), Finder "Open With", Dock drop, launch args | Swift `open(url)` → `__rawEditorOpenURL` |
 | Arrow keys | Web posts ±1 → Swift `browse` → `__rawEditorOpenURL(…, browse=true)` |
-| Recent list | `RecentTab` / `RecentDropdown` re-decode the file and call `restoreImage` |
+| Recent list | `RecentTab` / `RecentDropdown` ask for the file again, re-decode it, call `restoreImage` with the saved entry, then `markEditBaseline(fileSize)` |
 
 Loads go through `enqueueLoad`: one at a time, and only the **newest** waiting
 request runs, so mashing the arrow key can't mix up pixels from two photos.
@@ -52,41 +48,83 @@ queued in `pendingLoads` and replayed in `didFinish`.
   explains how to allow it, once per folder.
 - The current file is set by Open panel pick, `open(url)`, or each browse step.
 
-## Per-photo saved edits (current behaviour)
+## Per-photo saved edits
 
-Edits are saved **by file name**, not by path or content hash.
+Every photo keeps its edits, however it's opened again: arrow keys, Finder,
+⌘O, the Open button or Recent.
 
-- Store: IndexedDB database `raw-editor-recent`, object store `files`,
-  keyPath `fileName` (`src/utils/recent-files.ts`). A `RecentFile` is
-  `{fileName, openedAt, handle, adjustments, masks, rotation}`. The pixels are
-  never stored. `handle` is a `FileSystemFileHandle` when the browser allows
-  it (the Mac app's WKWebView doesn't, so it is `null` and Recent re-prompts
-  for the file).
-- Capped at 10 entries (`MAX_RECENT`); oldest `openedAt` is dropped first.
+### Where they're stored
+
+- **Mac app:** one JSON file per photo in `~/Documents/RawRush saves/`, named
+  `<file name> [<size in bytes>].json`, e.g. `IMG_7623.DNG [16197799].json`.
+  The name plus the byte size identifies a photo, so same-named photos in
+  different folders don't share edits, and edits survive moving the photo.
+  Two different photos with the same name and the exact same size would
+  share edits (accepted). No cap: every photo you edit or explicitly open
+  keeps a file.
+- **Browser (dev server):** IndexedDB database `raw-editor-recent`, object
+  store `files`, keyPath `fileName`, capped at 10 (`MAX_RECENT`), as before.
+
+`src/utils/recent-files.ts` picks the backend: if
+`window.webkit.messageHandlers.rawRushSaves` exists it uses files, otherwise
+IndexedDB. A `RecentFile` is
+`{fileName, fileSize?, openedAt, handle, adjustments, masks, rotation}`; the
+pixels are never stored, and `handle` is dropped from the JSON (WKWebView has
+no `FileSystemFileHandle`, so it is always `null` in the Mac app).
+
+### The native side (`EditSaves` in `macos/main.swift`)
+
+A `WKScriptMessageHandlerWithReply` registered as `rawRushSaves`, so
+`postMessage({op, …})` returns a promise. File work runs on a serial queue.
+
+| `op` | Does |
+| --- | --- |
+| `get {file}` | The file's JSON text, or `null` |
+| `put {file, json, ifAbsent?, modified?}` | Atomic write; creates the folder. `ifAbsent` skips an existing file; `modified` (ms) sets the file's modification date |
+| `delete {file}` | Removes the file (used when converting old saves) |
+| `trash {file}` | Moves it to the Trash (removing a photo from Recent) |
+| `recent {limit}` | JSON of the `limit` most recently modified files (newest first) |
+
+`file` is the name without `.json`; Swift replaces `/` and `:`, strips
+leading dots and caps the name at 240 bytes. If a write fails (for example
+Documents access was denied), an alert explains Files & Folders access, once
+per launch. Info.plist carries `NSDocumentsFolderUsageDescription`; because
+the app is ad-hoc signed, macOS may ask for Documents access again after a
+rebuild.
+
+### Saving, restoring and Recent
+
 - **Autosave:** `Editor` debounces 2 s after any change to adjustments,
-  masks, rotation or file, and calls `persistCurrentEdits`.
-  `loadFile` also calls it before replacing a photo, so the last edit isn't
-  lost when you flip away within 2 s.
-- **Creating entries** (`src/utils/recent-edits.ts`): `persistCurrentEdits`
-  updates an existing entry; otherwise it creates one **only if the settings
-  differ from the baseline** captured by `markEditBaseline()` right after the
-  photo loaded. So merely browsing past photos adds nothing to Recent and
-  can't push edited photos out of the 10.
-- **Restoring:** browsing (`browse=true`) looks up the file name; if an entry
-  exists, `restoreImage` loads pixels plus the saved adjustments, masks and
-  rotation (merged over defaults, so older saves gain newer fields). An
-  explicit Open starts fresh (new `setImage`, auto-rotate from orientation)
-  and overwrites that file's entry.
+  masks, rotation or file, and calls `persistCurrentEdits`. `loadFile` also
+  calls it before replacing a photo, so the last edit isn't lost when you flip
+  away within 2 s.
+- **Creating entries** (`src/utils/recent-edits.ts`): `markEditBaseline(fileSize)`
+  records the photo's name, size and settings right after it loads.
+  `persistCurrentEdits` updates the photo's existing entry; otherwise it
+  creates one **only if the settings differ from that baseline**. So browsing
+  past photos creates nothing. An explicit open (not browsing) does create an
+  entry, so the photo shows in Recent.
+- **Restoring:** `loadFile` looks up `getRecentFile(name, size)` for every
+  open, browsing or not. If an entry exists, `restoreImage` loads the pixels
+  plus the saved adjustments, masks and rotation (merged over defaults, so
+  older saves gain newer fields), and the entry's `openedAt` is bumped.
+  Otherwise the photo starts fresh (`setImage`, auto-rotate from orientation).
+- **Recent** lists the 10 most recently modified save files, sorted by
+  `openedAt`. Removing one moves its save file to the Trash.
 - Separately, `sessionStorage` (`raw-editor-session`) keeps the current edit
   across a page reload.
 
-Known limits of this design, which the planned move is meant to address:
-same-named files in different folders collide; entries live in WebKit's data
-store for the app (not visible or portable); the 10-entry cap discards edits.
+### Moving edits saved by older builds
 
-## Planned: `~/Documents/RawRush` saves
+Builds before this change kept edits in IndexedDB by name only. On the first
+save-file call, `moveIndexedDbSaves` copies each IndexedDB entry to
+`<file name>.json` (`ifAbsent`, modification date = its `openedAt`) and then
+deletes the IndexedDB database. If anything fails it tries again on the next
+call. The first time such a photo is opened again, `getSaved` finds the
+name-only file, writes `<name> [<size>].json` and deletes the old one.
 
-Not implemented on `main` when this was written. When it lands, update:
-the storage description above, the key (path vs. name), the cap, migration
-from `raw-editor-recent`, and the Privacy note in the README ("only edit
-settings are saved locally").
+### Testing
+
+`--saves-dir <folder>` makes a test run read and write saves there instead of
+`~/Documents/RawRush saves`; use it with a test copy (different bundle ID) so
+your own saves aren't touched.

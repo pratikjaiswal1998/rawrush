@@ -30,7 +30,7 @@ worker files. All processing is local; nothing is uploaded.
 | `src/raw/` | DNG/TIFF parsing, lossless JPEG decode, demosaic, color matrix, `raw-worker.ts` |
 | `src/engine/` | `RenderPipeline`, shader compile helpers, texture helpers, GLSL in `shaders/` |
 | `src/masks/` | Local Looks types, rasterizer (`shapes.ts`), `mask-worker.ts` |
-| `src/utils/` | `file-io` (file input, encode, download), `video-export`, `recent-files` (IndexedDB), `recent-edits` |
+| `src/utils/` | `file-io` (file input, encode, download), `video-export`, `recent-files` (saved edits: files via the Mac app, IndexedDB in a browser), `recent-edits` |
 | `macos/` | `main.swift` wrapper, `Info.plist`, `make-icon.swift`, `build-app.sh` |
 
 ## State
@@ -72,7 +72,7 @@ casually:
 | --- | --- | --- |
 | `base: '/raw-editor/'` | `vite.config.ts`, `basePath` in `main.swift` | Must match; the scheme handler strips it |
 | `rawedit://app` | `main.swift` (`appScheme`, `appHost`) | Origin of IndexedDB / sessionStorage data |
-| `raw-editor-recent`, `raw-editor-session` | IndexedDB / sessionStorage names | Renaming loses existing saved edits |
+| `raw-editor-recent`, `raw-editor-session` | IndexedDB / sessionStorage names | The IndexedDB one holds saved edits only in a browser (the Mac app moves it to `~/Documents/RawRush saves` once); renaming the sessionStorage one loses an in-progress edit on reload |
 | `rawEditorBrowse`, `__rawEditorOpenURL`, `__rawEditorZoom` | JS ↔ Swift bridge | See [macos-app-and-release.md](macos-app-and-release.md) |
 | `package.json` name `raw-editor`, version `1.0.1` | package.json | Unused; the app version is `MAC_VERSION` |
 | "Masks" in code, "Local Looks" in UI | `src/masks/`, `MaskPanel` | Same feature |

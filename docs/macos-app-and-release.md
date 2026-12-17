@@ -53,7 +53,10 @@ For scripted checks of the built app, not user features:
 `--open <file>`, `--press right@4,left@6.5` (arrow keys at times),
 `--pick <file|CANCEL> [--pick-delay s]` (answers the file picker without a
 panel), `--snapshot <out.png> [--snapshot-delay s]` (window image plus a JSON
-status file, then quit).
+status file, then quit), `--eval <js> [--eval-delay s]` (runs JS in the page;
+set `window.__evalResult` to see it in the JSON), `--saves-dir <folder>` (saved
+edits go there instead of `~/Documents/RawRush saves`) and `--float` (keeps the
+window above other apps without taking focus, so a screenshot run renders).
 
 ## Building (`macos/build-app.sh`)
 

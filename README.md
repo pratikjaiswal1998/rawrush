@@ -76,7 +76,7 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 
 ## Privacy
 
-Everything runs on your Mac. No images are uploaded anywhere. The app never stores your photos — only edit settings are saved locally.
+Everything runs on your Mac. No images are uploaded anywhere. The app never stores your photos: only each photo's edit settings are saved, as small files in Documents › RawRush saves.
 
 ## Tech Stack
 

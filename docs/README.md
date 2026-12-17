@@ -16,13 +16,8 @@ pages describe how it works. They were written against `main` at commit
 
 ## Things in flux
 
-Another change is being made to the app while this was written. Treat these
-points as likely to go stale, and check the code:
+These points are likely to change; check the code:
 
-- **Per-photo saved edits are moving.** Today they live in the web view's
-  IndexedDB (database `raw-editor-recent`). The planned move is to files under
-  `~/Documents/RawRush`. Not on `main` yet; see
-  [browsing-and-saved-edits.md](browsing-and-saved-edits.md).
 - **ProRAW JPEG XL.** `main` does not decode JPEG XL tiles. It shows the
   embedded JPEG preview instead (see [image-pipeline.md](image-pipeline.md)).
   A real decoder may be added.
