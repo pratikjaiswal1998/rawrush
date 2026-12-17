@@ -1,5 +1,7 @@
 # RawRush
 
+![RawRush: the essential photo viewer and editor for Mac](assets/rawrush-hero.jpg)
+
 **The essential photo viewer and editor for Mac.** Open a photo, flip through
 its whole folder with the arrow keys, fix it in seconds, and save it as a photo
 or a video. No catalog to import into, no fuss.

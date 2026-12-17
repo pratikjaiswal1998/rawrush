@@ -131,7 +131,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                 <button
                   className={`mask-action-btn ${!mask.enabled ? 'toggled-off' : ''}`}
                   onClick={(e) => { e.stopPropagation(); toggleMaskEnabled(mask.id) }}
-                  title={mask.enabled ? 'Hide mask' : 'Show mask'}
+                  title={mask.enabled ? 'Hide this look' : 'Show this look'}
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     {mask.enabled ? (
@@ -267,7 +267,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                 className={`invert-btn ${activeMask.inverted ? 'active' : ''}`}
                 onClick={() => toggleMaskInvert(activeMask.id)}
               >
-                ◑ {activeMask.inverted ? 'Mask Inverted' : 'Invert Mask'}
+                ◑ {activeMask.inverted ? 'Look Inverted' : 'Invert Look'}
               </button>
             </>
           )}

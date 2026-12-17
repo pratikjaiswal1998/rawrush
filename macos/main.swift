@@ -571,6 +571,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the keyboard from whatever app is in use (`--press` types into the
         // window directly).
         if !args.contains("--snapshot") { NSApp.activate() }
+        // Test hook (`--float`): keep the window above other apps' windows without
+        // taking keyboard focus, so a screenshot run renders (covered windows don't).
+        if args.contains("--float"), let window = controller?.window {
+            window.level = .floating
+            window.orderFrontRegardless()
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
