@@ -4,8 +4,9 @@ import { triggerFileInput } from '../utils/file-io'
 import { getRecentFile, saveRecentFile } from '../utils/recent-files'
 import { markEditBaseline, persistCurrentEdits } from '../utils/recent-edits'
 import { RecentDropdown } from './RecentDropdown'
-import { SRGB_TO_LINEAR_LUT } from '../raw/dng-parser'
-import type { WorkerResponse } from '../raw/raw-worker'
+import { decodePhoto, photoShown, redecodeForHdr } from '../raw/decode-photo'
+import { hasNativeDecoder, rememberAppFile } from '../raw/native-decode'
+import { useHdrStore, wantHdr } from '../state/hdr-store'
 
 // Map EXIF orientation to rotation degrees
 function exifOrientationToRotation(orientation: number): number {
@@ -20,92 +21,24 @@ function exifOrientationToRotation(orientation: number): number {
 const ACCEPT_TYPES = [{ description: 'Image files', accept: { 'image/*': ['.dng', '.jpg', '.jpeg', '.png', '.tiff', '.tif', '.heic', '.heif', '.webp', '.avif', '.bmp', '.gif', '.svg'] as `.${string}`[] } }]
 const ACCEPT_STRING = '.dng,.DNG,.jpg,.jpeg,.png,.tiff,.tif,.heic,.heif,.webp,.avif,.bmp,.gif,.svg'
 
-// Module-level worker instance (reused across opens)
-let rawWorker: Worker | null = null
-
-function getRawWorker(): Worker {
-  if (!rawWorker) {
-    rawWorker = new Worker(new URL('../raw/raw-worker.ts', import.meta.url), { type: 'module' })
-  }
-  return rawWorker
-}
-
-const WORKER_TIMEOUT = 30_000 // 30s timeout
-
-function processFileInWorker(file: File): Promise<{ data: Float32Array; width: number; height: number; orientation: number }> {
-  return new Promise((resolve, reject) => {
-    const worker = getRawWorker()
-    // On timeout, kill the worker: otherwise it keeps decoding in the
-    // background (burning CPU and holding hundreds of MB) while the
-    // main-thread fallback runs, and its late reply could be mistaken for the
-    // answer to the next open. A fresh worker is created on the next open.
-    const discardWorker = () => {
-      worker.terminate()
-      if (rawWorker === worker) rawWorker = null
-    }
-    const timer = setTimeout(() => {
-      discardWorker()
-      reject(new Error('timeout'))
-    }, WORKER_TIMEOUT)
-
-    worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
-      clearTimeout(timer)
-      if ('error' in e.data) {
-        reject(new Error(e.data.error))
-      } else {
-        resolve(e.data)
-      }
-    }
-    worker.onerror = (err) => {
-      clearTimeout(timer)
-      discardWorker()
-      reject(new Error(err.message || 'Worker error'))
-    }
-    file.arrayBuffer().then((buffer) => {
-      worker.postMessage({ buffer, fileName: file.name }, [buffer])
-    }).catch((err) => { clearTimeout(timer); reject(err) })
-  })
-}
-
-// Main-thread fallback for when the worker fails or times out
-const MAX_PIXELS = 8_000_000
-async function processFileOnMainThread(file: File): Promise<{ data: Float32Array; width: number; height: number; orientation: number }> {
-  const blob = new Blob([await file.arrayBuffer()], { type: file.type })
-  const bitmap = await createImageBitmap(blob)
-  let w = bitmap.width
-  let h = bitmap.height
-
-  if (w * h > MAX_PIXELS) {
-    const scale = Math.sqrt(MAX_PIXELS / (w * h))
-    w = Math.round(w * scale)
-    h = Math.round(h * scale)
-  }
-
-  const canvas = new OffscreenCanvas(w, h)
-  const ctx = canvas.getContext('2d')!
-  ctx.drawImage(bitmap, 0, 0, w, h)
-  bitmap.close()
-  const imgData = ctx.getImageData(0, 0, w, h)
-  const pixels = imgData.data
-  const lut = SRGB_TO_LINEAR_LUT
-
-  const floats = new Float32Array(w * h * 4)
-  for (let i = 0; i < pixels.length; i += 4) {
-    floats[i] = lut[pixels[i]]
-    floats[i + 1] = lut[pixels[i + 1]]
-    floats[i + 2] = lut[pixels[i + 2]]
-    floats[i + 3] = 1.0
-  }
-
-  return { data: floats, width: w, height: h, orientation: 1 }
-}
-
 // Loads run one at a time and only the newest waiting request runs. Arrow-key
 // browsing can ask for several photos a second; overlapping loads would share
 // the worker (one photo's pixels could land under another's name), and a
 // superseded request is dropped before it even reads its file.
 let loadQueue: Promise<void> = Promise.resolve()
 let latestLoad = 0
+
+// For switching the open photo between HDR and SDR: runs after the loads
+// already queued, and not at all if a newer load is asked for first (that
+// one decodes for the current HDR setting anyway). Doesn't drop queued loads.
+function enqueueAfterLoads(job: () => Promise<void>): Promise<void> {
+  const ticket = latestLoad
+  const run = loadQueue.then(async () => {
+    if (ticket === latestLoad) await job()
+  })
+  loadQueue = run.catch(() => {})
+  return run
+}
 
 function enqueueLoad(job: () => Promise<void>): Promise<void> {
   const ticket = ++latestLoad
@@ -131,6 +64,9 @@ export function Toolbar() {
   const historyLength = useEditorStore((s) => s.history.length)
   const toggleHistogram = useEditorStore((s) => s.toggleHistogram)
   const rotateImage = useEditorStore((s) => s.rotateImage)
+  const hdrOn = useHdrStore(wantHdr)
+  const rendererHdr = useHdrStore((s) => s.rendererHdr)
+  const setHdrPref = useHdrStore((s) => s.setPref)
 
   // `browse`: reached with the arrow keys. The current photo stays on screen
   // (no full-window overlay) until the next one is decoded, a photo that was
@@ -143,13 +79,7 @@ export function Toolbar() {
     const storeBefore = useEditorStore.getState()
     const isRestore = !browse && file.name === storeBefore.fileName && storeBefore.originalImage === null
 
-    let result: { data: Float32Array; width: number; height: number; orientation: number }
-    try {
-      result = await processFileInWorker(file)
-    } catch {
-      // Worker failed or timed out — fall back to main thread
-      result = await processFileOnMainThread(file)
-    }
+    const result = await decodePhoto(file)
 
     // The editor auto-saves 2 s after the last change: save the outgoing
     // photo's latest edits now, before it's replaced. Saving must never keep
@@ -159,12 +89,14 @@ export function Toolbar() {
     // Every photo comes back with its saved edits, however it's opened.
     const saved = await getRecentFile(file.name, file.size).catch(() => undefined)
     if (saved) {
+      photoShown(file, result)
       useEditorStore.getState().restoreImage(result.data, result.width, result.height, saved)
       markEditBaseline(file.size)
       await saveRecentFile({ ...saved, handle: handle ?? saved.handle, openedAt: Date.now() }).catch(() => {})
       return
     }
 
+    photoShown(file, result)
     setImage(result.data, result.width, result.height, file.name)
 
     let finalRotation = isRestore ? storeBefore.rotation : 0
@@ -217,6 +149,16 @@ export function Toolbar() {
     }
   }
 
+  // The HDR button, or the window moving to a screen with(out) HDR: show the
+  // open photo's other version, keeping its edits. Queued like a load, so
+  // it can't interleave with one.
+  useEffect(() => useHdrStore.subscribe((s) => {
+    if (!s.available || wantHdr(s) === s.decoded) return
+    void enqueueAfterLoads(redecodeForHdr).catch((e) => {
+      console.warn('Switching HDR failed:', e)
+    })
+  }), [])
+
   // Native Mac wrapper hook: opens a file the app serves at `url` — one
   // opened from Finder ("Open With", the Dock icon, File ▸ Open…) or, with
   // `browse`, the next/previous photo in its folder (arrow keys).
@@ -228,7 +170,9 @@ export function Toolbar() {
       enqueueLoad(async () => {
         const res = await fetch(url)
         if (!res.ok) throw new Error(`couldn't read ${name}`)
-        await loadFileRef.current(new File([await res.blob()], name), null, browse)
+        const file = new File([await res.blob()], name)
+        rememberAppFile(file, url)
+        await loadFileRef.current(file, null, browse)
       }).catch((e) => {
         alert(`Failed to load image: ${e instanceof Error ? e.message : e}`)
       })
@@ -277,6 +221,20 @@ export function Toolbar() {
             <path d="M21 2v6h-6" /><path d="M21 8A9 9 0 0 0 6.67 5.27L3 9" /><path d="M3 22v-6h6" /><path d="M3 16a9 9 0 0 0 14.33 2.73L21 15" />
           </svg>
         </button>
+        {/* HDR needs the Mac app's decoder; a browser only gets SDR photos. */}
+        {hasNativeDecoder() && <button
+          className={`toolbar-btn toolbar-hdr${hdrOn ? ' toolbar-hdr--on' : ''}`}
+          onClick={() => setHdrPref(hdrOn ? 'off' : 'on')}
+          disabled={!rendererHdr}
+          aria-pressed={hdrOn}
+          title={!rendererHdr
+            ? 'HDR needs WebGPU, which isn’t available here'
+            : hdrOn
+              ? 'HDR on: photos that have it show their brighter-than-white highlights. Click for SDR.'
+              : 'HDR off. Click to show the HDR highlights of photos that have them.'}
+        >
+          HDR
+        </button>}
         <button className="toolbar-btn" onClick={toggleHistogram} title="Toggle histogram">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <rect x="3" y="12" width="4" height="8" /><rect x="10" y="6" width="4" height="14" /><rect x="17" y="2" width="4" height="18" />

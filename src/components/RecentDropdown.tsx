@@ -9,7 +9,7 @@ import {
   type RecentFile,
 } from '../utils/recent-files'
 import { markEditBaseline } from '../utils/recent-edits'
-import type { WorkerResponse } from '../raw/raw-worker'
+import { decodePhoto, photoShown } from '../raw/decode-photo'
 
 function relativeTime(ts: number): string {
   const mins = Math.floor((Date.now() - ts) / 60000)
@@ -62,18 +62,8 @@ export function RecentDropdown() {
         file = await triggerFileInput('.dng,.DNG,.jpg,.jpeg,.png,.tiff,.tif,.heic,.heif,.webp,.avif,.bmp,.gif,.svg')
         if (!file) return
       }
-      const worker = new Worker(new URL('../raw/raw-worker.ts', import.meta.url), { type: 'module' })
-      const result = await new Promise<{ data: Float32Array; width: number; height: number }>((resolve, reject) => {
-        worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
-          worker.terminate()
-          if ('error' in e.data) reject(new Error(e.data.error))
-          else resolve(e.data)
-        }
-        worker.onerror = (err) => { worker.terminate(); reject(new Error(err.message || 'Worker error')) }
-        file!.arrayBuffer().then((buffer) => {
-          worker.postMessage({ buffer, fileName: file!.name }, [buffer])
-        }).catch((err) => { worker.terminate(); reject(err) })
-      })
+      const result = await decodePhoto(file)
+      photoShown(file, result)
       restoreImage(result.data, result.width, result.height, recent)
       markEditBaseline(recent.fileSize)
       await saveRecentFile({ ...recent, openedAt: Date.now() })

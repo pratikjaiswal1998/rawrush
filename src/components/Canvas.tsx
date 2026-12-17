@@ -1,12 +1,16 @@
-import { useRef, useEffect, useCallback } from 'react'
-import { RenderPipeline } from '../engine/pipeline'
+import { useRef, useEffect, useCallback, useState } from 'react'
+import { createRenderer } from '../engine/create-renderer'
+import { GpuPipeline } from '../engine/gpu-pipeline'
+import type { Renderer } from '../engine/renderer'
 import { useEditorStore } from '../state/editor-store'
+import { screenShowsHdr, useHdrStore } from '../state/hdr-store'
+import { hasNativeDecoder } from '../raw/native-decode'
 import { MaskOverlay } from './MaskOverlay'
 import type { MaskAdjustments, MaskShape } from '../masks/types'
 
-let pipeline: RenderPipeline | null = null
+let pipeline: Renderer | null = null
 
-export function getPipeline(): RenderPipeline | null {
+export function getPipeline(): Renderer | null {
   return pipeline
 }
 
@@ -62,14 +66,44 @@ export function Canvas() {
   const zoom = useEditorStore((s) => s.zoom)
   const panX = useEditorStore((s) => s.panX)
   const panY = useEditorStore((s) => s.panY)
+  const hdrDecoded = useHdrStore((s) => s.decoded)
+  const hdrAvailable = useHdrStore((s) => s.available)
+  const hdrPeak = useHdrStore((s) => s.peak)
+  const screenHdr = useHdrStore(screenShowsHdr)
+  const rendererHdr = useHdrStore((s) => s.rendererHdr)
+  // Bumped when a renderer is ready (it starts asynchronously), so the image
+  // and masks are uploaded to it.
+  const [rendererReady, setRendererReady] = useState(0)
 
-  // Initialize pipeline
+  // Start the renderer: WebGPU where available (HDR), else WebGL. If the GPU
+  // device is lost, a new one takes over the same canvas.
   useEffect(() => {
-    if (!canvasRef.current) return
-    pipeline = new RenderPipeline(canvasRef.current)
+    const canvas = canvasRef.current
+    if (!canvas) return
+    let cancelled = false
+    let current: Renderer | null = null
+    const start = () => {
+      createRenderer(canvas).then((r) => {
+        if (cancelled) { r.destroy(); return }
+        current = r
+        pipeline = r
+        if (r instanceof GpuPipeline) {
+          r.onLost = () => {
+            if (cancelled || pipeline !== r) return
+            pipeline = null
+            current = null
+            start()
+          }
+        }
+        useHdrStore.getState().setRendererHdr(r.hdrDisplay)
+        setRendererReady((n) => n + 1)
+      }).catch((e) => console.error('No renderer:', e))
+    }
+    start()
     return () => {
-      pipeline?.destroy()
-      pipeline = null
+      cancelled = true
+      current?.destroy()
+      if (pipeline === current) pipeline = null
     }
   }, [])
 
@@ -80,7 +114,7 @@ export function Canvas() {
     // uploadImage drops all mask layers, so the mask effect below (which runs
     // after this one) must rasterize again even if the geometry is unchanged.
     maskGeometryKeyRef.current = null
-  }, [originalImage, imageWidth, imageHeight])
+  }, [originalImage, imageWidth, imageHeight, rendererReady])
 
   // Helper: send a payload to the worker, coalescing if one is already in flight
   const postMaskPayload = useCallback((payload: MaskPayload) => {
@@ -145,7 +179,7 @@ export function Canvas() {
     maskGeometryKeyRef.current = key
 
     postMaskPayload(payload)
-  }, [masks, imageWidth, imageHeight, originalImage, postMaskPayload])
+  }, [masks, imageWidth, imageHeight, originalImage, postMaskPayload, rendererReady])
 
   // Render loop — reads from store directly to avoid closure dependencies
   const render = useCallback(() => {
@@ -193,7 +227,14 @@ export function Canvas() {
     const enabledMasks = masks.filter((m) => m.enabled)
     const maskLayerAdjustments: MaskAdjustments[] = enabledMasks.map((m) => m.adjustments)
 
-    pipeline.render(adjustments, maskLayerAdjustments, canvasW, canvasH, showBeforeAfter, rotation)
+    // An HDR photo keeps its brighter-than-white highlights; on screen they're
+    // fitted into what the window's screen can show.
+    const hdr = useHdrStore.getState()
+    pipeline.render(adjustments, maskLayerAdjustments, canvasW, canvasH, showBeforeAfter, rotation, {
+      hdr: hdr.decoded,
+      display: true,
+      headroom: hdr.screenHeadroom,
+    })
   }, []) // Empty deps — reads from store directly
 
   // Subscribe to store changes and re-render
@@ -219,12 +260,19 @@ export function Canvas() {
       rafRef.current = requestAnimationFrame(render)
     })
 
+    const unsubHdr = useHdrStore.subscribe((s, prev) => {
+      if (s.decoded === prev.decoded && s.screenHeadroom === prev.screenHeadroom) return
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = requestAnimationFrame(render)
+    })
+
     return () => {
       cancelAnimationFrame(frame)
       cancelAnimationFrame(rafRef.current)
       unsub()
+      unsubHdr()
     }
-  }, [render])
+  }, [render, rendererReady])
 
   // Re-render when the container resizes (bottom-sheet drag, orientation
   // change, URL bar show/hide) — store subscriptions can't see layout changes,
@@ -425,6 +473,40 @@ export function Canvas() {
       {showBeforeAfter && (
         <div className="canvas-badge">ORIGINAL</div>
       )}
+      {originalImage && hasNativeDecoder() && (
+        <HdrBadge decoded={hdrDecoded} available={hdrAvailable} peak={hdrPeak} screenHdr={screenHdr} rendererHdr={rendererHdr} />
+      )}
     </div>
   )
 }
+
+// Says whether the photo on screen is its HDR or SDR version, and why.
+function HdrBadge({ decoded, available, peak, screenHdr, rendererHdr }: {
+  decoded: boolean
+  available: boolean
+  peak: number
+  screenHdr: boolean
+  rendererHdr: boolean
+}) {
+  let title: string
+  if (decoded && screenHdr) {
+    title = peak > 1.05
+      ? `HDR: highlights up to ${peak.toFixed(1)}× brighter than SDR white`
+      : 'HDR version of this photo (this one has no highlights above SDR white)'
+  } else if (decoded) {
+    title = 'HDR version, but this display is in SDR mode, so its highlights are compressed to fit. ' +
+      'To see HDR, turn on High Dynamic Range for this display in System Settings › Displays, ' +
+      'or move the window to a screen that shows HDR.'
+  } else if (available) {
+    title = 'SDR version. This photo has HDR highlights: turn on HDR in the toolbar to see them.'
+  } else {
+    title = rendererHdr ? 'SDR: this photo has no HDR version.' : 'SDR: HDR needs WebGPU, which isn’t available here.'
+  }
+  return (
+    <div className={`canvas-hdr-badge${decoded ? ' canvas-hdr-badge--hdr' : ''}`} title={title}>
+      {decoded ? 'HDR' : 'SDR'}
+      {decoded && !screenHdr && <span className="canvas-hdr-badge-note">SDR display</span>}
+    </div>
+  )
+}
+

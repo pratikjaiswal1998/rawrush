@@ -240,6 +240,48 @@
   }
 }
 
+/* HDR / SDR: which version of the photo is on screen */
+.canvas-hdr-badge {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top, 0));
+  left: 12px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  background: rgba(0,0,0,0.65);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: var(--text-secondary);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  cursor: default;
+  user-select: none;
+}
+.canvas-hdr-badge--hdr {
+  color: #ffd166;
+  border-color: rgba(255,209,102,0.45);
+}
+.canvas-hdr-badge-note {
+  color: var(--text-secondary);
+  font-weight: 500;
+  letter-spacing: 0.3px;
+}
+
+/* HDR switch in the toolbar */
+.toolbar-hdr {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  min-width: 44px;
+}
+.toolbar-hdr--on {
+  color: #ffd166;
+  background: rgba(255,209,102,0.12);
+  box-shadow: inset 0 0 0 1px rgba(255,209,102,0.45);
+}
+
 /* ===== TAB BAR ===== */
 .tab-bar {
   display: flex;

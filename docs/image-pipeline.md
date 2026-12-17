@@ -2,9 +2,37 @@
 
 ## 1. Loading and decoding
 
-Entry point: `loadFile` in `src/components/Toolbar.tsx`. It sends the file's
-bytes to `raw-worker.ts`, which returns `{data, width, height, orientation}`
-where `data` is a linear-light RGBA `Float32Array`. Code paths by file type:
+Entry point: `decodePhoto` in `src/raw/decode-photo.ts`, used by `loadFile`
+(`Toolbar.tsx`) and Recent (`RecentDropdown.tsx`). It returns `{data, width,
+height, orientation, hdrAvailable, hdr, peak}`, where `data` is linear-light
+RGBA (`ImagePixels`: half floats in a `Uint16Array` from the Mac app, a
+`Float32Array` from the page's own decoders).
+
+### In the Mac app: macOS decodes (`PhotoCodec` in `macos/main.swift`)
+
+`decodeNatively` (`src/raw/native-decode.ts`) POSTs to `/__decode` and gets
+RGBA half floats in linear extended sRGB: 1.0 is SDR white, HDR highlights go
+above it, and colors outside sRGB can go below 0 or above 1. A photo the app
+served from disk (Finder, Open, arrow keys) is decoded from disk by its token
+(`?src=<token>`); any other file sends its bytes.
+
+| Input | Path |
+| --- | --- |
+| RAW: DNG including ProRAW with JPEG XL tiles, and the camera RAWs macOS supports | `CIRAWFilter`, the real raw data. Orientation is reported and applied by the editor as an editable rotation, as for DNGs below |
+| JPEG, HEIC/HEIF, PNG, TIFF, WebP, AVIF and the rest | `CIImage(data:)`, color-managed, orientation applied |
+
+Photos are scaled to at most 4032 × 3024 pixels (12 MP), so a 48 MP ProRAW
+opens at exactly half size. With HDR on (§3), a RAW decodes with
+`extendedDynamicRangeAmount = 1`, and a photo with a gain map (iPhone HEIC and
+JPEG) or an HDR color space decodes with `expandToHDR`. With HDR off they
+decode as SDR. If macOS can't decode a file, the page's own decoders take
+over.
+
+### In a browser, or as the fallback: the page's decoders
+
+`raw-worker.ts` takes the file's bytes and returns `{data, width, height,
+orientation}` with `data` a linear-light RGBA `Float32Array`. Code paths by
+file type:
 
 | Input | Path |
 | --- | --- |
@@ -53,19 +81,27 @@ doesn't support. When the raw decode throws, the worker calls
    the largest blob (at least 10 KB).
 3. The JPEG is decoded like any other image (8 MP cap applies).
 
-So a ProRAW file opens as its embedded full-size preview rather than as true
-raw data: highlights and shadows have less headroom than a real raw decode.
-If neither step finds a preview, the user sees "Could not decode DNG file".
+So on this path a ProRAW file opens as its embedded full-size preview rather
+than as true raw data: highlights and shadows have less headroom than a real
+raw decode. If neither step finds a preview, the user sees "Could not decode
+DNG file". (The Mac app decodes ProRAW with macOS instead, above.)
 
-> In flux: a real JPEG XL tile decoder is a possible addition. If it lands,
-> this section and the compression table above need updating.
+## 2. Rendering
 
-## 2. Rendering (`src/engine/pipeline.ts`)
+There are two renderers behind one interface (`Renderer` in
+`src/engine/renderer.ts`). `createRenderer` picks WebGPU when the browser has
+it (the Mac app does), else WebGL 2; `localStorage['rawrush-renderer'] =
+'webgl'` forces WebGL for testing. Both upload the pixels once as an RGBA
+half-float texture, and all edits are shader uniforms, so editing never
+touches the source pixels (non-destructive). The two give the same picture:
+on SDR photos their output differs by at most 1/255.
 
-`RenderPipeline` owns a WebGL 2 context (`alpha:false`,
-`preserveDrawingBuffer:true`). Pixels are uploaded once as an `RGBA16F`
-texture (`uploadImage`), and all edits are shader uniforms, so editing never
-touches the source pixels (non-destructive).
+- **`GpuPipeline`** (`src/engine/gpu-pipeline.ts`, WGSL in
+  `shaders/renderer.wgsl`, a line-for-line port of the GLSL below). The only
+  one that can show HDR (§3). Intermediates are at the turned (rotated) size.
+- **`RenderPipeline`** (`src/engine/pipeline.ts`), a WebGL 2 context
+  (`alpha:false`, `preserveDrawingBuffer:true`). SDR only. The rest of this
+  section describes its GLSL; the WGSL has the same passes.
 
 Shaders (`src/engine/shaders/`):
 
@@ -104,11 +140,44 @@ Other pipeline pieces:
 - **Rotation** is done in the shaders in 90° steps (`uRotation` 0–3), not by
   rotating pixels. DNG/EXIF orientation (values 6 and 8 become 90°/270°) sets
   the initial rotation in `loadFile`.
-- **Histogram** (`readHistogramData`) reads back the visible canvas and
-  point-samples about 256k pixels into three 256-bin arrays.
+- **Histogram** (`readHistogramData`, async) renders the last frame small (or,
+  in WebGL, reads back the visible canvas) and point-samples about 256k pixels
+  into three 256-bin arrays. HDR highlights count as white.
 - **Full-resolution render** (`renderFullRes`) is covered in
   [export.md](export.md).
 - Float render targets need `EXT_color_buffer_float`; linear filtering of
   float textures uses `OES_texture_float_linear`.
 - Mask textures are `RGBA8` rather than `R8`, for GPU driver compatibility;
   the expansion buffer is reused to avoid GC churn while dragging.
+
+## 3. HDR
+
+HDR needs the Mac app (for the decode) and WebGPU (for the display).
+
+- **State** (`src/state/hdr-store.ts`). `pref` is `auto`, `on` or `off`
+  (`localStorage['rawrush-hdr']`, the toolbar's HDR button sets on or off).
+  `screenHeadroom` is how far above SDR white the window's screen can go: the
+  app sends its *potential* EDR headroom (`window.__rawRushScreenInfo` at
+  load, then a `rawrush-screen` event when the window changes screens or
+  display settings change). It is 1 on an SDR display, or on an HDR one with
+  High Dynamic Range off in System Settings › Displays. `wantHdr` is true
+  when the renderer can show HDR and `pref` is on, or `auto` on a screen with
+  headroom above 1. `available`, `decoded` and `peak` describe the photo on
+  screen.
+- **Switching** (`redecodeForHdr` in `decode-photo.ts`, queued behind any
+  photo loads in `Toolbar.tsx`). When `wantHdr` changes, the photo on screen
+  is decoded again in its other version and swapped in with `swapImage`,
+  which keeps edits, history and view. A ProRAW switch takes about half a
+  second.
+- **Shaders.** An HDR photo keeps values above 1 through every step: where
+  SDR clamps to 0–1 it only clamps at 0, and the HSL step works on the color
+  divided by its peak and scales back. SDR photos render exactly as before.
+- **Display.** In HDR the WebGPU canvas is `rgba16float` with
+  `toneMapping: {mode: 'extended'}`, and the last pass writes extended sRGB,
+  fitted to the screen's headroom with a soft shoulder from 80% of it
+  (`fitHeadroom`). On an SDR screen an HDR photo is fitted into SDR the same
+  way.
+- **Badge.** The top-left of the photo says HDR or SDR, and "SDR display" when
+  an HDR photo is on a screen that can't show it. Its tooltip says why.
+- **Export.** See [export.md](export.md): an HDR JPEG with a gain map, or an
+  SDR file with the highlights fitted into SDR.

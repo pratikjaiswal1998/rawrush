@@ -57,9 +57,15 @@ export const DEFAULT_ADJUSTMENTS: GlobalAdjustments = {
 
 export type AdjustmentTab = 'recent' | 'light' | 'color' | 'hsl' | 'grading' | 'masks' | 'export'
 
+// A photo's pixels: linear RGBA, 4 values per pixel, rows top to bottom.
+// Float32Array from the page's own decoders; Uint16Array holds half floats
+// (from the Mac app's decoder, src/raw/native-decode.ts). 1.0 is SDR white;
+// an HDR photo goes above it.
+export type ImagePixels = Float32Array | Uint16Array
+
 export interface EditorState {
   // Image data
-  originalImage: Float32Array | null
+  originalImage: ImagePixels | null
   imageWidth: number
   imageHeight: number
   fileName: string | null

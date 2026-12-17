@@ -6,9 +6,10 @@
 its whole folder with the arrow keys, fix it in seconds, and save it as a photo
 or a video. No catalog to import into, no fuss.
 
-RawRush opens iPhone ProRAW and other DNGs, HEIC, JPEG, PNG, TIFF and more. It's
-built on the [RAW Editor](https://github.com/pratikjaiswal1998/raw-editor) web
-app's React + WebGL 2 editor, wrapped in a small native Swift app.
+RawRush opens iPhone ProRAW and other DNGs, HEIC, JPEG, PNG, TIFF and more, in
+HDR on an HDR display. It's built on the
+[RAW Editor](https://github.com/pratikjaiswal1998/raw-editor) web app's React
+editor, wrapped in a small native Swift app that decodes photos with macOS.
 
 ## Headline features
 
@@ -32,6 +33,15 @@ where you left off. Edits are saved as one small file per photo in
 Pick JPEG, PNG or WebP with one click and a quality slider, or save the photo as
 a short video in 9:16, 4:5 or 1:1, ready to post as a reel or story.
 
+### HDR
+
+iPhone ProRAW, and iPhone HEIC and JPEG photos with HDR, show their bright
+highlights on an HDR display, like the MacBook Pro's screen, and keep them
+through every edit. The HDR button turns it on or off, and a badge on the photo
+says whether you're seeing HDR or SDR. Save an HDR JPEG with a gain map:
+Photos and other HDR-aware apps show its highlights, and every other app shows
+a normal JPEG.
+
 ## Install
 
 Download `RawRush-<version>.dmg` from
@@ -47,7 +57,9 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 
 - Open files from the Open button, File › Open… (⌘O) or "Open With" in Finder
 - Non-destructive editing with full undo/redo history
-- WebGL 2 GPU-accelerated processing
+- GPU processing (WebGPU, or WebGL 2 where WebGPU is missing)
+- Photos decoded by macOS: iPhone ProRAW's real raw data, color-managed HEIC,
+  JPEG, TIFF and more
 - Trackpad pinch zoom, ⌘+ / ⌘− / ⌘0 to zoom or fit the photo
 
 ### Adjustments
@@ -81,7 +93,8 @@ Everything runs on your Mac. No images are uploaded anywhere. The app never stor
 ## Tech Stack
 
 - React 19 + TypeScript + Vite
-- WebGL 2 with GLSL shaders (2-pass rendering pipeline)
+- WebGPU with WGSL shaders (HDR), WebGL 2 with GLSL shaders as the fallback
+- Core Image in the Swift wrapper for decoding photos and writing HDR JPEGs
 - Zustand for state management
 - Web Workers for off-thread image decoding and mask rasterization
 - Swift + WKWebView native wrapper (`macos/`)

@@ -14,7 +14,18 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
   `text/javascript`, 404 otherwise). A custom scheme gives module workers,
   IndexedDB and sessionStorage a stable origin that `file://` wouldn't. The
   same handler serves `/__external/<token>` for photos
-  ([details](browsing-and-saved-edits.md)).
+  ([details](browsing-and-saved-edits.md)), and two POST endpoints backed by
+  `PhotoCodec` (Core Image, on its own queue):
+  - `/__decode?name=&hdr=0|1[&src=<token>]`: decodes a photo (its bytes, or
+    the served file `src` from disk) to linear extended-sRGB RGBA half
+    floats, with `X-Width`, `X-Height`, `X-Orientation`, `X-HDR-Available`,
+    `X-HDR` and `X-Peak` headers. 404 if `src` is no longer known, 422 if
+    macOS can't decode it. See [image-pipeline.md](image-pipeline.md).
+  - `/__encode-hdr?w=&h=&quality=`: half floats in, HDR JPEG with a gain map
+    out (macOS 15+). See [export.md](export.md).
+
+  Request bodies must be `ArrayBuffer`s: a `Blob` body reaches the handler
+  empty.
 - **Native services for the page:**
   - `runOpenPanelWith`: `NSOpenPanel` for the Open button. The picked file
     also becomes the folder-browsing anchor.
@@ -42,7 +53,9 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
 | web → Swift | `webkit.messageHandlers.rawEditorBrowse.postMessage(±1)` | Arrow keys step through the folder. Registered through `ScriptMessageRelay`, which avoids a retain cycle |
 | Swift → web | `window.__rawEditorOpenURL(src, name, browse)` | Open a served file. Swift polls up to 5 s for it to exist |
 | Swift → web | `window.__rawEditorZoom('in'\|'out'\|'fit')` | View menu zoom |
-| Types | `src/vite-env.d.ts` | Declares all three |
+| Swift → web | `window.__rawRushApp = {decode, hdrExport}` | Set before the page loads: the app decodes photos; it can write HDR JPEGs (macOS 15+) |
+| Swift → web | `window.__rawRushScreenInfo = {headroom}` and a `rawrush-screen` event | The window's screen's potential EDR headroom (1 = SDR), at load and when the window changes screens or display settings change |
+| Types | `src/vite-env.d.ts` | Declares them all |
 
 Trackpad pinch arrives in WKWebView as WebKit gesture events; `Canvas.tsx`
 turns them into zoom.
@@ -57,6 +70,12 @@ status file, then quit), `--eval <js> [--eval-delay s]` (runs JS in the page;
 set `window.__evalResult` to see it in the JSON), `--saves-dir <folder>` (saved
 edits go there instead of `~/Documents/RawRush saves`) and `--float` (keeps the
 window above other apps without taking focus, so a screenshot run renders).
+With `--snapshot`, the page gets `window.__rawRushDebug` (the editor and HDR
+stores, the renderer, and constructors for extra WebGL or WebGPU renderers to
+compare them), keeps running while the window is hidden (a locked screen), and
+the app quits 10 s after the status file even if the window can't draw a
+snapshot. The JSON's second line includes each screen's EDR headroom
+(`edr`).
 
 ## Building (`macos/build-app.sh`)
 

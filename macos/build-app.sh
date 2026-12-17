@@ -7,8 +7,8 @@ set -euo pipefail
 
 # The app's version: releases are tagged vX.Y.Z. Bump MAC_VERSION for each
 # release (semver) and MAC_BUILD every time. package.json's version is unused.
-MAC_VERSION="1.0.0"
-MAC_BUILD="1"
+MAC_VERSION="1.1.0"
+MAC_BUILD="2"
 
 INSTALL=0
 DMG=0

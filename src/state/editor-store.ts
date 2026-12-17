@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import type { EditorState, GlobalAdjustments, HistoryEntry, AdjustmentTab } from './types'
+import type { EditorState, GlobalAdjustments, HistoryEntry, AdjustmentTab, ImagePixels } from './types'
 import { DEFAULT_ADJUSTMENTS } from './types'
 import type { Mask, MaskShape, MaskAdjustments } from '../masks/types'
 import { DEFAULT_MASK_ADJUSTMENTS } from '../masks/types'
@@ -8,8 +8,10 @@ import type { RecentFile } from '../utils/recent-files'
 
 interface EditorActions {
   // Image
-  setImage: (data: Float32Array, width: number, height: number, fileName: string) => void
-  restoreImage: (data: Float32Array, width: number, height: number, recent: RecentFile) => void
+  setImage: (data: ImagePixels, width: number, height: number, fileName: string) => void
+  restoreImage: (data: ImagePixels, width: number, height: number, recent: RecentFile) => void
+  // Same photo, new pixels (its HDR or SDR version): edits, history and view stay.
+  swapImage: (data: ImagePixels, width: number, height: number) => void
 
   // Adjustments
   setAdjustment: <K extends keyof GlobalAdjustments>(key: K, value: GlobalAdjustments[K]) => void
@@ -116,6 +118,10 @@ export const useEditorStore = create<EditorStore>()(
       panX: 0,
       panY: 0,
     })
+  },
+
+  swapImage: (data, width, height) => {
+    set({ originalImage: data, imageWidth: width, imageHeight: height })
   },
 
   setAdjustment: (key, value) => {

@@ -25,10 +25,14 @@ token and returns `/__external/<token>`; Swift then runs JS:
 await window.__rawEditorOpenURL('/__external/<token>', 'photo.dng', browse)
 ```
 
-`Toolbar` fetches that URL into a `File` and calls `loadFile`. A token is
-removed once it's fetched; only the newest 32 are kept, because superseded
-arrow-key requests are never fetched. If the page isn't loaded yet, opens are
-queued in `pendingLoads` and replayed in `didFinish`.
+`Toolbar` fetches that URL into a `File`, notes the token for it
+(`rememberAppFile`), and calls `loadFile`. The app's decoder then reads the
+photo from disk by its token (`/__decode?src=<token>`) instead of the page
+sending its bytes back, which also lets very large files open, and the HDR
+switch decodes it again the same way. Tokens stay valid after the fetch; only
+the newest 32 are kept, since browsing registers one per arrow press. If the
+page isn't loaded yet, opens are queued in `pendingLoads` and replayed in
+`didFinish`.
 
 ## Folder browsing (arrow keys)
 

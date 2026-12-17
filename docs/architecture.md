@@ -6,11 +6,13 @@
 ┌───────────────────────────── RawRush.app ─────────────────────────────┐
 │ Swift wrapper (macos/main.swift)                                      │
 │  NSWindow + WKWebView · menus · open/save panels · FolderBrowser      │
-│  custom URL scheme  rawedit://app/raw-editor/…  serves dist/          │
+│  custom URL scheme  rawedit://app/raw-editor/…  serves dist/,         │
+│  /__decode and /__encode-hdr (PhotoCodec: Core Image)                 │
 │            ▲ evaluateJavaScript            │ postMessage(±1)          │
 │            │ __rawEditorOpenURL, zoom      ▼ rawEditorBrowse          │
 │ ┌─────────────────────── web app (src/) ──────────────────────────┐   │
-│ │ React 19 UI ── Zustand store ── RenderPipeline (WebGL 2)         │   │
+│ │ React 19 UI ── Zustand stores ── GpuPipeline (WebGPU, HDR)       │   │
+│ │                                  or RenderPipeline (WebGL 2)     │   │
 │ │ Web Workers: raw-worker (decode), mask-worker (rasterize)        │   │
 │ └──────────────────────────────────────────────────────────────────┘   │
 └───────────────────────────────────────────────────────────────────────┘
@@ -25,10 +27,10 @@ worker files. All processing is local; nothing is uploaded.
 
 | Path | Role |
 | --- | --- |
-| `src/components/` | UI: `Editor` (layout, shortcuts, arrow-key hook, autosave), `Toolbar` (Open, file loading), `Canvas` (WebGL canvas, zoom/pan, mask worker wiring), panels (`AdjustmentPanel`, `ColorGradingPanel`, `MaskPanel`, `ExportDialog`), `MaskOverlay` (drag handles), `Histogram`, `Recent*` |
-| `src/state/` | Zustand store (`editor-store.ts`) and types (`GlobalAdjustments`, history) |
-| `src/raw/` | DNG/TIFF parsing, lossless JPEG decode, demosaic, color matrix, `raw-worker.ts` |
-| `src/engine/` | `RenderPipeline`, shader compile helpers, texture helpers, GLSL in `shaders/` |
+| `src/components/` | UI: `Editor` (layout, shortcuts, arrow-key hook, autosave), `Toolbar` (Open, file loading, HDR button), `Canvas` (renderer canvas, zoom/pan, mask worker wiring, HDR/SDR badge), panels (`AdjustmentPanel`, `ColorGradingPanel`, `MaskPanel`, `ExportDialog`), `MaskOverlay` (drag handles), `Histogram`, `Recent*` |
+| `src/state/` | Zustand stores: `editor-store.ts` (the edit), `hdr-store.ts` (HDR setting, screen, photo); types (`GlobalAdjustments`, history) |
+| `src/raw/` | `decode-photo.ts` (which decoder), `native-decode.ts` (the Mac app's decoder and HDR JPEG writer); DNG/TIFF parsing, lossless JPEG decode, demosaic, color matrix, `raw-worker.ts` |
+| `src/engine/` | `Renderer` interface and `createRenderer`; `GpuPipeline` (WebGPU, WGSL in `shaders/renderer.wgsl`) and `RenderPipeline` (WebGL 2, GLSL in `shaders/`); shader compile and texture helpers |
 | `src/masks/` | Local Looks types, rasterizer (`shapes.ts`), `mask-worker.ts` |
 | `src/utils/` | `file-io` (file input, encode, download), `video-export`, `recent-files` (saved edits: files via the Mac app, IndexedDB in a browser), `recent-edits` |
 | `macos/` | `main.swift` wrapper, `Info.plist`, `make-icon.swift`, `build-app.sh` |
@@ -37,8 +39,9 @@ worker files. All processing is local; nothing is uploaded.
 
 `useEditorStore` (Zustand, `src/state/editor-store.ts`) holds:
 
-- the decoded image: `originalImage` (`Float32Array`, linear RGBA, w×h×4),
-  size, `fileName`;
+- the decoded image: `originalImage` (`ImagePixels`: linear RGBA, w×h×4, half
+  floats in a `Uint16Array` from the Mac app or a `Float32Array`), size,
+  `fileName`. `swapImage` replaces only the pixels (the HDR switch);
 - `adjustments` (`GlobalAdjustments`: exposure, contrast, highlights, shadows,
   whites, blacks, temperature, tint, vibrance, saturation, 8-channel HSL,
   shadow/mid/highlight color grading, sharpness);
@@ -55,7 +58,9 @@ saves still load.
 
 ## Threads
 
-- **Main thread:** React, WebGL rendering, export encoding.
+- **Main thread:** React, rendering (WebGPU or WebGL), export encoding.
+- **Mac app, `PhotoCodec` queue:** decoding photos and writing HDR JPEGs
+  with Core Image, off the app's main thread.
 - **`raw-worker`:** file bytes in, linear float pixels out (transferred, no
   copy). One shared worker with a 30 s timeout; on failure `Toolbar` falls
   back to decoding on the main thread via `createImageBitmap`.
@@ -74,5 +79,6 @@ casually:
 | `rawedit://app` | `main.swift` (`appScheme`, `appHost`) | Origin of IndexedDB / sessionStorage data |
 | `raw-editor-recent`, `raw-editor-session` | IndexedDB / sessionStorage names | The IndexedDB one holds saved edits only in a browser (the Mac app moves it to `~/Documents/RawRush saves` once); renaming the sessionStorage one loses an in-progress edit on reload |
 | `rawEditorBrowse`, `__rawEditorOpenURL`, `__rawEditorZoom` | JS ↔ Swift bridge | See [macos-app-and-release.md](macos-app-and-release.md) |
+| `raw-editor-session`, `rawrush-hdr`, `rawrush-renderer` | sessionStorage / localStorage | The edit in progress; the HDR setting; a test switch that forces WebGL |
 | `package.json` name `raw-editor`, version `1.0.1` | package.json | Unused; the app version is `MAC_VERSION` |
 | "Masks" in code, "Local Looks" in UI | `src/masks/`, `MaskPanel` | Same feature |

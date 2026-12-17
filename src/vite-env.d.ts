@@ -5,6 +5,11 @@ declare module '*.glsl?raw' {
   export default content
 }
 
+declare module '*.wgsl?raw' {
+  const content: string
+  export default content
+}
+
 // File System Access API — expose showOpenFilePicker as optional on window
 // (TS DOM lib declares it as a global function, not as an optional Window property)
 interface Window {
@@ -32,4 +37,16 @@ interface Window {
 // Set by Canvas; called by the native macOS wrapper's View menu.
 interface Window {
   __rawEditorZoom?: (action: 'in' | 'out' | 'fit') => void
+}
+
+// Set by the native macOS wrapper before the page loads: what it can do for
+// the page (native-decode.ts), and how far above SDR white the window's
+// screen can show (1 = SDR only), updated with a 'rawrush-screen' event.
+interface Window {
+  __rawRushApp?: { decode: boolean; hdrExport: boolean }
+  __rawRushScreenInfo?: { headroom: number }
+  __rawRushGpuError?: string
+  // Test runs (--snapshot) only: the editor state for --eval scripts (main.tsx).
+  __rawRushTest?: boolean
+  __rawRushDebug?: Record<string, unknown>
 }

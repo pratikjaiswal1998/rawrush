@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { getPipeline } from './Canvas'
-import { exportImage, type ImageFormat } from '../utils/file-io'
+import { downloadBlob, exportImage, type ImageFormat } from '../utils/file-io'
+import { encodeHdrJpeg } from '../raw/native-decode'
+import { useHdrStore } from '../state/hdr-store'
 import { exportReelVideo, getReelFileExt, type ReelAspect } from '../utils/video-export'
 
 const FORMAT_LABEL: Record<ImageFormat, string> = {
@@ -25,54 +27,70 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const imageWidth = useEditorStore((s) => s.imageWidth)
   const imageHeight = useEditorStore((s) => s.imageHeight)
   const rotation = useEditorStore((s) => s.rotation)
+  const hdrDecoded = useHdrStore((s) => s.decoded)
 
   const [format, setFormat] = useState<ImageFormat>('jpeg')
   const [quality, setQuality] = useState(92)
   const [reelAspect, setReelAspect] = useState<ReelAspect>('9:16')
   const [reelDuration, setReelDuration] = useState(3)
   const [blurBg, setBlurBg] = useState(true)
+  const [keepHdr, setKeepHdr] = useState(true)
   const [busy, setBusy] = useState<null | 'image' | 'video'>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const previewDebounce = useRef<number | null>(null)
 
   const isVisible = showAll || activeTab === 'export'
 
-  // Regenerate thumbnail from the live canvas whenever the edit changes
-  // and the panel is visible. Debounced so dragging a slider doesn't spam.
+  // Regenerate the thumbnail from the renderer's last frame whenever the
+  // edit changes and the panel is visible. Debounced so dragging a slider
+  // doesn't spam.
   useEffect(() => {
     if (!isVisible || !originalImage) return
     if (previewDebounce.current) window.clearTimeout(previewDebounce.current)
+    let stale = false
     previewDebounce.current = window.setTimeout(() => {
-      const canvas = document.querySelector<HTMLCanvasElement>('.canvas-container canvas')
-      if (!canvas) return
-      try {
-        setPreviewUrl(canvas.toDataURL('image/jpeg', 0.6))
-      } catch {
-        // toDataURL can throw if the canvas was tainted — ignore
-      }
+      getPipeline()?.previewDataUrl(480)
+        .then((url) => { if (!stale && url) setPreviewUrl(url) })
+        .catch(() => { /* keep the previous preview */ })
     }, 200)
     return () => {
+      stale = true
       if (previewDebounce.current) window.clearTimeout(previewDebounce.current)
     }
-  }, [isVisible, originalImage, adjustments, masks, rotation])
+  }, [isVisible, originalImage, adjustments, masks, rotation, hdrDecoded])
 
   if (!isVisible) return null
 
   const baseName = fileName ? fileName.replace(/\.[^.]+$/, '') : 'edited'
 
-  // Render the full-res canvas on demand. Shared by image and video paths.
-  const renderFullRes = (): HTMLCanvasElement | null => {
+  const maskLayerAdjustments = () => masks.filter((m) => m.enabled).map((m) => m.adjustments)
+
+  // Render the full-res canvas on demand (SDR: an HDR photo's highlights are
+  // fitted into SDR). Shared by image and video paths.
+  const renderFullRes = async (): Promise<HTMLCanvasElement | null> => {
     const pipeline = getPipeline()
     if (!pipeline || !originalImage) return null
-    const enabledMasks = masks.filter((m) => m.enabled)
-    const maskLayerAdjustments = enabledMasks.map((m) => m.adjustments)
-    return pipeline.renderFullRes(adjustments, maskLayerAdjustments, rotation)
+    return pipeline.renderFullRes(adjustments, maskLayerAdjustments(), rotation, {
+      hdr: hdrDecoded, display: false, headroom: 1,
+    })
   }
+
+  // An HDR JPEG (with a gain map) needs the HDR version of the photo on
+  // screen, the WebGPU renderer, and the Mac app on macOS 15 or later.
+  const hdrExportReady = hdrDecoded && !!window.__rawRushApp?.hdrExport && !!getPipeline()?.renderFullResHdr
+  const exportHdr = format === 'jpeg' && keepHdr && hdrExportReady
 
   const handleDownloadImage = async () => {
     setBusy('image')
     try {
-      const canvas = renderFullRes()
+      const pipeline = getPipeline()
+      if (exportHdr && pipeline?.renderFullResHdr) {
+        const hdr = await pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation)
+        const blob = await encodeHdrJpeg(hdr.data, hdr.width, hdr.height, quality / 100)
+        downloadBlob(blob, `${baseName}_${Date.now()}.jpg`)
+        return
+      }
+      const canvas = await renderFullRes()
       if (!canvas) throw new Error('No image loaded')
       await exportImage(canvas, format, quality, baseName)
     } catch (e) {
@@ -85,7 +103,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const handleDownloadReel = async () => {
     setBusy('video')
     try {
-      const canvas = renderFullRes()
+      const canvas = await renderFullRes()
       if (!canvas) throw new Error('No image loaded')
       await exportReelVideo(canvas, {
         aspect: reelAspect,
@@ -158,10 +176,22 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
           </div>
         )}
 
+        {format === 'jpeg' && hdrExportReady && (
+          <label className="export-checkbox" title="Saves an SDR JPEG every app can show, plus a gain map that brings back the HDR highlights in Photos and other HDR-aware apps">
+            <input
+              type="checkbox"
+              checked={keepHdr}
+              onChange={(e) => setKeepHdr(e.target.checked)}
+              disabled={busy !== null}
+            />
+            <span>HDR (gain map)</span>
+          </label>
+        )}
+
         <div className="export-info">
           <div className="export-info-row">
             <span>Dimensions</span>
-            <span>{imageWidth} × {imageHeight}</span>
+            <span>{rotation % 180 === 0 ? `${imageWidth} × ${imageHeight}` : `${imageHeight} × ${imageWidth}`}</span>
           </div>
           <div className="export-info-row">
             <span>Est. size</span>
@@ -174,7 +204,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
           onClick={handleDownloadImage}
           disabled={busy !== null || !originalImage}
         >
-          {busy === 'image' ? 'Rendering…' : `Download ${FORMAT_LABEL[format]}`}
+          {busy === 'image' ? 'Rendering…' : `Download ${exportHdr ? 'HDR ' : ''}${FORMAT_LABEL[format]}`}
         </button>
       </div>
 

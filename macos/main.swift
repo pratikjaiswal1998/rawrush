@@ -6,6 +6,9 @@
 // from Finder for DNG/JPEG/etc., and arrow keys to step through the photo's folder.
 
 import AppKit
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import ImageIO
 import UniformTypeIdentifiers
 import WebKit
 
@@ -36,14 +39,24 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         return token
     }
 
+    /// A file registered above. Kept after the page fetches it, so the app
+    /// can decode it from disk again (the HDR switch): /__decode?src=<token>.
+    private func externalFile(_ token: String) -> URL? {
+        lock.lock(); defer { lock.unlock() }
+        return externalFiles[token]
+    }
+
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url else { return }
         let path = url.path
+        if task.request.httpMethod == "POST", path == "/__decode" || path == "/__encode-hdr" {
+            serveCodec(task, url: url)
+            return
+        }
 
         var fileURL: URL?
         if path.hasPrefix("/__external/") {
-            let token = String(path.dropFirst("/__external/".count))
-            lock.lock(); fileURL = externalFiles.removeValue(forKey: token); lock.unlock()
+            fileURL = externalFile(String(path.dropFirst("/__external/".count)))
         } else {
             var rel = path.hasPrefix(basePath) ? String(path.dropFirst(basePath.count)) : String(path.drop(while: { $0 == "/" }))
             if rel.isEmpty || rel.hasSuffix("/") { rel += "index.html" }
@@ -69,7 +82,224 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         task.didFinish()
     }
 
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    // Decode / encode requests still working on PhotoCodec's queue. A task
+    // WebKit stopped (reload, navigation) must not be answered. Main thread only.
+    private var running = Set<ObjectIdentifier>()
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
+        running.remove(ObjectIdentifier(task))
+    }
+
+    /// POST /__decode?name=<file name>&hdr=0|1 with a photo's bytes: answers
+    /// its pixels (see PhotoCodec.decode) with the size and HDR facts in
+    /// X- headers. POST /__encode-hdr?w=&h=&quality= with linear RGBA half
+    /// floats: answers an HDR JPEG (gain map).
+    private func serveCodec(_ task: WKURLSchemeTask, url: URL) {
+        let id = ObjectIdentifier(task)
+        running.insert(id)
+        let request = task.request
+        var query: [String: String] = [:]
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.forEach { query[$0.name] = $0.value ?? "" }
+        let path = url.path
+        // A photo the app served (?src=<token>) is read from disk; otherwise
+        // the request carries the bytes.
+        let source = query["src"].map { self.externalFile($0) }
+        PhotoCodec.queue.async {
+            let result = Result { () throws -> (Data, [String: String]) in
+                let body: Data
+                if let source {
+                    guard let file = source else { throw PhotoCodec.Failure.gone }
+                    body = try Data(contentsOf: file, options: .mappedIfSafe)
+                } else {
+                    body = request.httpBody ?? request.httpBodyStream.map(Self.readAll) ?? Data()
+                }
+                if path == "/__decode" {
+                    let d = try PhotoCodec.decode(body, fileName: query["name"] ?? "", hdr: query["hdr"] == "1")
+                    return (d.pixels, [
+                        "Content-Type": "application/octet-stream",
+                        "X-Width": "\(d.width)", "X-Height": "\(d.height)", "X-Orientation": "\(d.orientation)",
+                        "X-HDR-Available": d.hdrAvailable ? "1" : "0", "X-HDR": d.hdr ? "1" : "0", "X-Peak": "\(d.peak)",
+                    ])
+                }
+                let (jpeg, hdr) = try PhotoCodec.encodeHDRJPEG(
+                    body, width: Int(query["w"] ?? "") ?? 0, height: Int(query["h"] ?? "") ?? 0,
+                    quality: Double(query["quality"] ?? "") ?? 0.92)
+                return (jpeg, ["Content-Type": "image/jpeg", "X-HDR": hdr ? "1" : "0"])
+            }
+            DispatchQueue.main.async {
+                guard self.running.remove(id) != nil else { return }
+                switch result {
+                case .success(let (data, headers)):
+                    var fields = headers
+                    fields["Content-Length"] = "\(data.count)"
+                    fields["Cache-Control"] = "no-store"
+                    task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: fields)!)
+                    task.didReceive(data)
+                case .failure(let error):
+                    let text = Data(error.localizedDescription.utf8)
+                    let status = (error as? PhotoCodec.Failure) == .gone ? 404 : 422
+                    task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: [
+                        "Content-Type": "text/plain; charset=utf-8", "Content-Length": "\(text.count)",
+                    ])!)
+                    task.didReceive(text)
+                }
+                task.didFinish()
+            }
+        }
+    }
+
+    private static func readAll(_ stream: InputStream) -> Data {
+        var data = Data()
+        var chunk = [UInt8](repeating: 0, count: 1 << 20)
+        stream.open()
+        defer { stream.close() }
+        while true {
+            let n = stream.read(&chunk, maxLength: chunk.count)
+            if n <= 0 { break }
+            data.append(chunk, count: n)
+        }
+        return data
+    }
+}
+
+// MARK: - Photo decoding and HDR encoding (Core Image)
+
+/// The page's own decoders can't read the JPEG XL inside ProRAW from recent
+/// iPhones, and never see a photo's HDR: the brighter-than-white highlights a
+/// RAW file holds, or the gain map in an iPhone HEIC/JPEG. In the app, Core
+/// Image decodes every photo instead and hands the page linear extended-sRGB
+/// RGBA half floats, where 1.0 is SDR white and HDR highlights go above it.
+enum PhotoCodec {
+    struct Failure: LocalizedError, Equatable {
+        let errorDescription: String?
+        init(_ message: String) { errorDescription = message }
+        /// The app no longer knows the file the page asked it to decode.
+        static let gone = Failure("The app no longer has this file open.")
+    }
+
+    struct Decoded {
+        let pixels: Data          // RGBA half floats, rows top to bottom
+        let width: Int
+        let height: Int
+        let orientation: Int      // EXIF orientation still to apply (RAW); 1 = applied
+        let hdrAvailable: Bool    // the photo has an HDR version
+        let hdr: Bool             // `pixels` are that HDR version
+        let peak: Float           // brightest channel value; above 1 = HDR highlights
+    }
+
+    /// One photo at a time: a 48 MP decode needs a few hundred MB while it runs.
+    static let queue = DispatchQueue(label: "RawRush.PhotoCodec", qos: .userInitiated)
+    /// Largest working size. A 48 MP iPhone ProRAW opens at exactly half its
+    /// width and height (12 MP), the size the editor's renderer and Local
+    /// Looks are tuned for; smaller photos open at full size.
+    static let maxPixels = 4032.0 * 3024.0
+    static let linearSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+    static let context = CIContext(options: [
+        .workingColorSpace: linearSRGB, .workingFormat: CIFormat.RGBAh, .cacheIntermediates: false,
+    ])
+
+    /// `hdr`: the photo's HDR version where it has one (CIRAWFilter's
+    /// extended dynamic range for RAW, the gain map for HEIC/JPEG), else the
+    /// SDR one Photos shows on an SDR screen.
+    static func decode(_ data: Data, fileName: String, hdr wantHDR: Bool) throws -> Decoded {
+        guard !data.isEmpty else { throw Failure("The photo arrived empty.") }
+        let type = UTType(filenameExtension: (fileName as NSString).pathExtension)
+        if let type, type.conforms(to: .rawImage), let raw = CIRAWFilter(imageData: data, identifierHint: type.identifier) {
+            // Pixels as the sensor wrote them, like the page's DNG reader: the
+            // page applies the orientation as an editable rotation.
+            let orientation = Int(raw.orientation.rawValue)
+            raw.orientation = .up
+            let size = raw.nativeSize
+            raw.scaleFactor = Float(min(1, (maxPixels / max(1, size.width * size.height)).squareRoot()))
+            raw.extendedDynamicRangeAmount = wantHDR ? 1 : 0
+            guard let image = raw.outputImage else { throw Failure("macOS can’t decode this RAW file.") }
+            return try render(image, orientation: orientation, hdrAvailable: true, hdr: wantHDR)
+        }
+        let hdrAvailable = hasHDR(data)
+        var options: [CIImageOption: Any] = [.applyOrientationProperty: true]
+        if wantHDR && hdrAvailable { options[.expandToHDR] = true }
+        guard var image = CIImage(data: data, options: options) else { throw Failure("macOS can’t decode this photo.") }
+        let pixels = image.extent.width * image.extent.height
+        if pixels > maxPixels {
+            let scale = (maxPixels / pixels).squareRoot()
+            image = image.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
+        }
+        return try render(image, orientation: 1, hdrAvailable: hdrAvailable, hdr: wantHDR && hdrAvailable)
+    }
+
+    private static func render(_ image: CIImage, orientation: Int, hdrAvailable: Bool, hdr: Bool) throws -> Decoded {
+        let extent = image.extent.integral
+        let width = Int(extent.width), height = Int(extent.height)
+        guard width > 0, height > 0, width <= 16384, height <= 16384 else { throw Failure("This photo’s size isn’t supported.") }
+        var pixels = Data(count: width * height * 8)
+        pixels.withUnsafeMutableBytes { buffer in
+            context.render(image, toBitmap: buffer.baseAddress!, rowBytes: width * 8, bounds: extent,
+                           format: .RGBAh, colorSpace: linearSRGB)
+        }
+        return Decoded(pixels: pixels, width: width, height: height, orientation: orientation,
+                       hdrAvailable: hdrAvailable, hdr: hdr, peak: peak(of: image, in: extent))
+    }
+
+    /// Brightest R, G or B value in the image (CIAreaMaximum, on the GPU).
+    private static func peak(of image: CIImage, in extent: CGRect) -> Float {
+        let max = image.applyingFilter("CIAreaMaximum", parameters: [kCIInputExtentKey: CIVector(cgRect: extent)])
+        var rgba = [Float](repeating: 0, count: 4)
+        context.render(max, toBitmap: &rgba, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                       format: .RGBAf, colorSpace: linearSRGB)
+        return Swift.max(rgba[0], rgba[1], rgba[2])
+    }
+
+    /// A gain map (Apple's or ISO 21496-1) or an HDR (PQ / HLG) color space.
+    private static func hasHDR(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        var gainMaps = [kCGImageAuxiliaryDataTypeHDRGainMap]
+        if #available(macOS 15, *) { gainMaps.append(kCGImageAuxiliaryDataTypeISOGainMap) }
+        if gainMaps.contains(where: { CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, $0) != nil }) { return true }
+        if let image = CGImageSourceCreateImageAtIndex(source, 0, nil), let space = image.colorSpace {
+            return CGColorSpaceUsesITUR_2100TF(space)
+        }
+        return false
+    }
+
+    /// Whether this Mac can write HDR photos (gain maps need macOS 15).
+    static var canEncodeHDR: Bool {
+        if #available(macOS 15, *) { return true } else { return false }
+    }
+
+    /// An edited HDR render (linear extended-sRGB RGBA half floats, rows top
+    /// to bottom) as a JPEG with a gain map: an SDR picture every app can show
+    /// (tone mapped by macOS), plus the gain map that brings back the HDR
+    /// highlights in Photos and other HDR-aware apps. Returns whether the
+    /// gain map was written (a render with nothing above SDR white gets none).
+    static func encodeHDRJPEG(_ pixels: Data, width: Int, height: Int, quality: Double) throws -> (Data, Bool) {
+        guard #available(macOS 15, *) else { throw Failure("Saving HDR photos needs macOS 15 or later.") }
+        guard width > 0, height > 0, pixels.count == width * height * 8 else { throw Failure("The HDR render arrived incomplete.") }
+        let linear = CIImage(bitmapData: pixels, bytesPerRow: width * 8, size: CGSize(width: width, height: height),
+                             format: .RGBAh, colorSpace: linearSRGB)
+        let headroom = peak(of: linear, in: linear.extent)
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+        var options: [CIImageRepresentationOption: Any] = [
+            CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): min(1, max(0.1, quality)),
+        ]
+        var sdr = linear
+        let isHDR = headroom > 1.01
+        if isHDR {
+            // The headroom also sizes the gain map's range (macOS 26 can say so).
+            var hdr = linear
+            if #available(macOS 26, *) { hdr = linear.settingContentHeadroom(headroom) }
+            let toneMap = CIFilter.toneMapHeadroom()
+            toneMap.inputImage = hdr
+            toneMap.sourceHeadroom = headroom
+            toneMap.targetHeadroom = 1
+            guard let mapped = toneMap.outputImage else { throw Failure("macOS couldn’t make the SDR version.") }
+            sdr = mapped
+            options[.hdrImage] = hdr
+        }
+        guard let jpeg = context.jpegRepresentation(of: sdr, colorSpace: sRGB, options: options) else {
+            throw Failure("macOS couldn’t write the JPEG.")
+        }
+        return (jpeg, isHDR)
+    }
 }
 
 // MARK: - Folder browsing (arrow keys)
@@ -219,6 +449,15 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
+/// Test hook (snapshot JSON): each screen's current / potential EDR headroom,
+/// the window's screen marked with *. Current headroom rises above 1 while
+/// something on that screen shows HDR (EDR) content.
+func edrReport(_ window: NSWindow) -> String {
+    NSScreen.screens.map { s in
+        (s == window.screen ? "*" : "") + "\(s.localizedName): \(s.maximumExtendedDynamicRangeColorComponentValue)/\(s.maximumPotentialExtendedDynamicRangeColorComponentValue)"
+    }.joined(separator: "; ")
+}
+
 // MARK: - Window controller
 
 final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
@@ -236,6 +475,9 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         config.setURLSchemeHandler(schemeHandler, forURLScheme: appScheme)
         config.websiteDataStore = .default()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        // Test runs (--snapshot) keep running while the window is hidden, as
+        // when the screen locks: by default WebKit suspends a hidden page.
+        if CommandLine.arguments.contains("--snapshot") { config.preferences.inactiveSchedulingPolicy = .none }
         webView = WKWebView(frame: .zero, configuration: config)
         webView.isInspectable = true
 
@@ -269,6 +511,19 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         webView.configuration.userContentController.addScriptMessageHandler(
             EditSaves { [weak self] error in self?.reportSaveError(error) },
             contentWorld: .page, name: "rawRushSaves")
+        // What the page can ask of the app (src/raw/native-decode.ts), and how
+        // far above SDR white the window's screen can show (src/state/hdr-store.ts).
+        let headroom = (window.screen ?? NSScreen.main)?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
+        webView.configuration.userContentController.addUserScript(WKUserScript(
+            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
+                + (CommandLine.arguments.contains("--snapshot") ? " window.__rawRushTest = true;" : ""),
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
+            self?.reportScreen()
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.reportScreen()
+        }
         // Keys reach the page without clicking into it first.
         window.initialFirstResponder = webView
         webView.load(URLRequest(url: URL(string: "\(appScheme)://\(appHost)\(basePath)index.html")!))
@@ -336,6 +591,19 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
+    /// Tells the page how far above SDR white the window's screen can show:
+    /// 1 means SDR only (e.g. an external display with High Dynamic Range off
+    /// in System Settings › Displays). Sent when the window changes screens or
+    /// display settings change; the page's HDR badge and auto mode follow it.
+    private var reportedHeadroom: CGFloat = -1
+    func reportScreen(force: Bool = false) {
+        guard pageLoaded, let screen = window?.screen else { return }
+        let headroom = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+        guard force || headroom != reportedHeadroom else { return }
+        reportedHeadroom = headroom
+        webView.evaluateJavaScript("window.__rawRushScreenInfo = {headroom: \(headroom)}; window.dispatchEvent(new Event('rawrush-screen'))", completionHandler: nil)
+    }
+
     private func reportUnreadable(_ folder: URL, _ error: Error) {
         // Once per folder: holding an arrow key shouldn't stack alerts.
         guard reportedFolders.insert(folder.path).inserted, let window else { return }
@@ -377,6 +645,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     // MARK: WKNavigationDelegate
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageLoaded = true
+        reportScreen(force: true)
         let queued = pendingLoads
         pendingLoads.removeAll()
         queued.forEach { load($0.url, browse: $0.browse) }
@@ -548,7 +817,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         let closeRect = close.flatMap { $0.superview?.convert($0.frame, to: nil) }
                         let zoomRect = zoom.flatMap { $0.superview?.convert($0.frame, to: nil) }
                         let webRect = controller.webView.convert(controller.webView.bounds, to: nil)
-                        status += "\n{\"window\":\(r(window.frame)),\"screenVisible\":\(r(window.screen?.visibleFrame)),\"web\":\(r(webRect)),\"close\":\(r(closeRect)),\"zoomBtn\":\(r(zoomRect)),\"movable\":\(window.isMovable),\"keysToWeb\":\(window.firstResponder === controller.webView),\"sheet\":\(window.attachedSheet != nil)}"
+                        status += "\n{\"window\":\(r(window.frame)),\"screenVisible\":\(r(window.screen?.visibleFrame)),\"web\":\(r(webRect)),\"close\":\(r(closeRect)),\"zoomBtn\":\(r(zoomRect)),\"movable\":\(window.isMovable),\"keysToWeb\":\(window.firstResponder === controller.webView),\"sheet\":\(window.attachedSheet != nil),\"edr\":\"\(edrReport(window))\"}"
                         // Title bar strip as an image (the web content is drawn out of process, so it shows blank here)
                         if let frameView = window.contentView?.superview,
                            let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) {
@@ -557,6 +826,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                     }
                     try? status.write(to: out.appendingPathExtension("json"), atomically: true, encoding: .utf8)
+                    // A hidden window never draws, so its snapshot never comes: quit anyway.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 10) { NSApp.terminate(nil) }
                     controller.webView.takeSnapshot(with: nil) { image, _ in
                         if let tiff = image?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                            let png = rep.representation(using: .png, properties: [:]) {

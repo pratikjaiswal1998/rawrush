@@ -10,11 +10,16 @@ export function Histogram() {
 
   useEffect(() => {
     if (!show) return
+    let stale = false
     const timer = setTimeout(() => {
-      const p = getPipeline()
-      if (p) setData(p.readHistogramData())
+      getPipeline()?.readHistogramData()
+        .then((d) => { if (!stale) setData(d) })
+        .catch(() => { /* keep the previous histogram */ })
     }, 300)
-    return () => clearTimeout(timer)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
   }, [show, adjustments])
 
   useEffect(() => {

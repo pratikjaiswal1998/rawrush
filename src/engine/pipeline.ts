@@ -1,10 +1,11 @@
 import { createProgram, VERTEX_SHADER } from './shader-compiler'
 import { createFloatTexture, createMaskTexture, createWhiteMaskTexture, createFramebuffer, updateMaskTexture, type Framebuffer } from './textures'
-import type { GlobalAdjustments } from '../state/types'
+import type { GlobalAdjustments, ImagePixels } from '../state/types'
 import type { MaskAdjustments } from '../masks/types'
 import layerAdjustmentsShader from './shaders/layer-adjustments.glsl?raw'
 import adjustShader from './shaders/adjust.glsl?raw'
 import compositeShader from './shaders/composite.glsl?raw'
+import { histogramOf, type HistogramData, type Renderer } from './renderer'
 
 // Poor-man's #include: both shaders declare a marker comment that we swap
 // for the shared applyLayerAdjustments() implementation at module load.
@@ -25,7 +26,11 @@ const LAYER_UNIFORM_NAMES: string[] = [
   'uHighlightsHue', 'uHighlightsSat',
 ]
 
-export class RenderPipeline {
+// The WebGL 2 renderer: SDR only. The fallback where WebGPU (gpu-pipeline.ts)
+// isn't available.
+export class RenderPipeline implements Renderer {
+  readonly kind = 'webgl' as const
+  readonly hdrDisplay = false
   private gl: WebGL2RenderingContext
   private adjustProgram: WebGLProgram
   private compositeProgram: WebGLProgram
@@ -82,7 +87,7 @@ export class RenderPipeline {
     }
   }
 
-  uploadImage(data: Float32Array, width: number, height: number): void {
+  uploadImage(data: ImagePixels, width: number, height: number): void {
     const gl = this.gl
 
     // Clean up old resources
@@ -255,14 +260,19 @@ export class RenderPipeline {
   }
 
   // Render at full resolution for export
-  renderFullRes(
+  async renderFullRes(
     adjustments: GlobalAdjustments,
     maskLayerAdjustments: MaskAdjustments[],
     rotation: number = 0,
-  ): HTMLCanvasElement {
+  ): Promise<HTMLCanvasElement> {
+    // A photo turned 90° or 270° exports at its turned size, and every pass
+    // works at that size (the first pass turns it), so nothing is resampled.
+    const turned = (Math.round(rotation / 90) % 4) % 2 !== 0
+    const outWidth = turned ? this.imageHeight : this.imageWidth
+    const outHeight = turned ? this.imageWidth : this.imageHeight
     const exportCanvas = document.createElement('canvas')
-    exportCanvas.width = this.imageWidth
-    exportCanvas.height = this.imageHeight
+    exportCanvas.width = outWidth
+    exportCanvas.height = outHeight
 
     const gl = exportCanvas.getContext('webgl2', {
       alpha: false,
@@ -290,12 +300,12 @@ export class RenderPipeline {
     mainGl.deleteFramebuffer(fbo)
 
     const origTex = createFloatTexture(gl, this.imageWidth, this.imageHeight, pixels)
-    const adjFbo = createFramebuffer(gl, this.imageWidth, this.imageHeight)
+    const adjFbo = createFramebuffer(gl, outWidth, outHeight)
     const rotationStepsExport = Math.round(rotation / 90) % 4
 
     // Pass 1: Global adjust
     gl.bindFramebuffer(gl.FRAMEBUFFER, adjFbo.fbo)
-    gl.viewport(0, 0, this.imageWidth, this.imageHeight)
+    gl.viewport(0, 0, outWidth, outHeight)
     gl.useProgram(adjProg)
     gl.bindVertexArray(vao)
     gl.activeTexture(gl.TEXTURE0)
@@ -321,7 +331,7 @@ export class RenderPipeline {
       const defaultMask = createWhiteMaskTexture(gl)
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      gl.viewport(0, 0, this.imageWidth, this.imageHeight)
+      gl.viewport(0, 0, outWidth, outHeight)
       this.setCompositePassOnProgram(gl, compProg, origTex, adjFbo.texture, defaultMask,
         null, 0, adjustments.sharpness, rotationStepsExport, 1)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -329,7 +339,7 @@ export class RenderPipeline {
     } else {
       // Multi-layer compositing
       let sourceTex = adjFbo.texture
-      const compFbo = numLayers > 1 ? createFramebuffer(gl, this.imageWidth, this.imageHeight) : null
+      const compFbo = numLayers > 1 ? createFramebuffer(gl, outWidth, outHeight) : null
       const pingPong = compFbo ? [compFbo, adjFbo] : [adjFbo]
 
       for (let i = 0; i < numLayers; i++) {
@@ -337,11 +347,11 @@ export class RenderPipeline {
 
         if (isFinal) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-          gl.viewport(0, 0, this.imageWidth, this.imageHeight)
+          gl.viewport(0, 0, outWidth, outHeight)
         } else {
           const dest = pingPong[i % 2]
           gl.bindFramebuffer(gl.FRAMEBUFFER, dest.fbo)
-          gl.viewport(0, 0, this.imageWidth, this.imageHeight)
+          gl.viewport(0, 0, outWidth, outHeight)
         }
 
         this.setCompositePassOnProgram(gl, compProg, origTex, sourceTex, exportMaskTextures[i],
@@ -437,7 +447,7 @@ export class RenderPipeline {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
-  readHistogramData(): { r: Uint32Array; g: Uint32Array; b: Uint32Array } {
+  async readHistogramData(): Promise<HistogramData> {
     const gl = this.gl
     // Read the entire drawing buffer — the canvas backing store contains only
     // the image (no letterbox), so a full read is representative. A fixed-size
@@ -449,27 +459,21 @@ export class RenderPipeline {
     if (!this.histReadBuffer || this.histReadBuffer.length !== byteLen) {
       this.histReadBuffer = new Uint8Array(byteLen)
     }
-    const pixels = this.histReadBuffer
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, this.histReadBuffer)
+    return histogramOf(this.histReadBuffer, w * h)
+  }
 
-    const r = new Uint32Array(256)
-    const g = new Uint32Array(256)
-    const b = new Uint32Array(256)
-
-    // Point-sample at a pixel stride so we accumulate at most ~256k samples;
-    // point sampling keeps the histogram a true sample of the distribution
-    // (unlike averaging, which suppresses the extremes).
-    const pixelStep = Math.max(1, Math.floor((w * h) / (512 * 512)))
-    const step = pixelStep * 4
-
-    for (let i = 0; i < pixels.length; i += step) {
-      r[pixels[i]]++
-      g[pixels[i + 1]]++
-      b[pixels[i + 2]]++
-    }
-
-    return { r, g, b }
+  // The display canvas, scaled down (preserveDrawingBuffer keeps it readable).
+  async previewDataUrl(maxSize: number): Promise<string | null> {
+    const scale = Math.min(1, maxSize / Math.max(this.canvas.width, this.canvas.height))
+    const small = document.createElement('canvas')
+    small.width = Math.max(1, Math.round(this.canvas.width * scale))
+    small.height = Math.max(1, Math.round(this.canvas.height * scale))
+    const ctx = small.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(this.canvas, 0, 0, small.width, small.height)
+    return small.toDataURL('image/jpeg', 0.6)
   }
 
   // Shared layer-uniform setter — drives both adjust and composite programs.

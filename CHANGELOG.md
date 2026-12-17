@@ -6,6 +6,34 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
+### Added
+
+- HDR. iPhone ProRAW, and iPhone HEIC and JPEG photos with a gain map, show
+  their brighter-than-white highlights on an HDR display and keep them through
+  every edit. HDR is on automatically when the window is on an HDR screen; the
+  HDR button in the toolbar turns it on or off, keeping your edits.
+- A badge on the photo says whether it's showing HDR or SDR, and "SDR display"
+  when an HDR photo is on a screen that can't show HDR.
+- JPEG export can save HDR: an "HDR (gain map)" option keeps the highlights in
+  a gain map for Photos and other HDR-aware apps (macOS 15 or later).
+
+### Changed
+
+- Photos are decoded by macOS. iPhone ProRAW opens from its real raw data
+  instead of the embedded preview, and every photo is color-managed. Photos
+  open at up to 12 MP (a 48 MP ProRAW at half size); a ProRAW opens in about
+  half a second.
+- The editor draws with WebGPU, which can show HDR. The WebGL renderer stays
+  as the fallback and gives the same picture.
+
+### Fixed
+
+- A photo turned 90° or 270° exported squashed into the unturned shape.
+- Very large photos (such as a 290 MB TIFF) failed to open with "The I/O read
+  operation failed".
+
 ## [1.0.0] - 2026-12-17
 
 First release of RawRush, the Mac app built on the RAW Editor web app, for
@@ -38,5 +66,6 @@ Apple Silicon Macs on macOS 14 or later. Masks are called Local Looks here.
 
 - Choosing a photo with Open could do nothing at all.
 
-[Unreleased]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/pratikjaiswal1998/rawrush/releases/tag/v1.0.0

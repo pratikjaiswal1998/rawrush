@@ -5,25 +5,46 @@ full resolution first, then encode.
 
 ## Full-resolution render
 
-`RenderPipeline.renderFullRes(adjustments, maskLayerAdjustments, rotation)`:
+`renderFullRes(adjustments, maskLayerAdjustments, rotation, hdr)` returns a
+promise of a canvas at the decoded image's size, turned for a 90° or 270°
+rotation. It runs the same passes as the screen (adjust, then one composite
+pass per enabled Look) with the stored mask rasters, but is not capped to
+4096 px like the screen canvas.
 
-1. Creates a **new offscreen canvas and WebGL context** at the image's native
-   size.
-2. Reads the original float texture back from the main context
-   (`readPixels`, `RGBA/FLOAT`) and uploads it into the new context.
-3. Runs the same two-stage pipeline (adjust, then one composite pass per
-   enabled Look, last to the canvas) using the stored mask rasters.
-4. Returns the canvas (`preserveDrawingBuffer`), then frees all intermediates.
+- **WebGPU** (`GpuPipeline`): renders into a new texture and reads it back.
+  An HDR photo's highlights are fitted into SDR (headroom 1).
+- **WebGL** (`RenderPipeline`): creates a new offscreen canvas and WebGL
+  context, reads the original texture back from the main context
+  (`readPixels`) into it, runs the passes at the turned size, and returns the
+  canvas (`preserveDrawingBuffer`) after freeing the intermediates.
 
-The result matches the on-screen render but is not capped to 4096 px like the
-preview canvas. It is as large as the decoded image (≤ 8 MP for non-DNG
-sources; full size for a real raw decode).
+The size is that of the decoded photo: up to 12 MP from the Mac app's
+decoder; in a browser up to 8 MP for non-DNG sources and full size for a real
+raw decode.
+
+## HDR JPEG (gain map)
+
+When the photo on screen is its HDR version (see
+[image-pipeline.md](image-pipeline.md) §3), JPEG export shows an **HDR (gain
+map)** option, on by default. It needs WebGPU and the Mac app on macOS 15 or
+later.
+
+1. `GpuPipeline.renderFullResHdr` renders linear extended-sRGB half floats,
+   highlights kept above 1.
+2. `encodeHdrJpeg` (`src/raw/native-decode.ts`) POSTs them to the app's
+   `/__encode-hdr`. `PhotoCodec.encodeHDRJPEG` makes the SDR base with Core
+   Image's `CIToneMapHeadroom` and writes a JPEG with an ISO gain map (Core
+   Image's `hdrImage` option), sRGB.
+3. The JPEG is saved like any other export. Apps that don't know gain maps
+   show the SDR base; Photos and other HDR-aware apps show the highlights. A 12 MP ProRAW export is about 1.7 MB and takes about 0.1 s to
+   encode.
 
 ## Image export (`src/utils/file-io.ts`)
 
 - Formats: JPEG, PNG, WebP. Quality slider 10–100 (default 92); PNG ignores it.
 - `canvasToBlob` uses `canvas.toBlob`; `downloadBlob` clicks a temporary
-  `<a download>`. The file name is `<original base name>_<timestamp>.<ext>`.
+  `<a download>` (an HDR JPEG goes straight to `downloadBlob`). The file
+  name is `<original base name>_<timestamp>.<ext>`.
 - A rough size estimate is shown in the dialog.
 - In the Mac app, the download is intercepted by the Swift `WKDownloadDelegate`,
   which shows an `NSSavePanel` (default folder: Pictures). The user has
@@ -48,5 +69,5 @@ Turns the still into a short clip, for reels or stories.
 
 ## Not covered
 
-No metadata/EXIF writing, no color profile embedding, no batch export, no
-resize option for images. Exports are sRGB.
+No metadata/EXIF writing, no batch export, no resize option for images.
+Exports are sRGB; only the HDR JPEG carries HDR (in its gain map).

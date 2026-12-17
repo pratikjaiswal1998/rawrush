@@ -2,7 +2,7 @@ export function createFloatTexture(
   gl: WebGL2RenderingContext,
   width: number,
   height: number,
-  data: Float32Array | null,
+  data: Float32Array | Uint16Array | null,
 ): WebGLTexture {
   const tex = gl.createTexture()
   if (!tex) throw new Error('Failed to create texture')
@@ -17,8 +17,9 @@ export function createFloatTexture(
     console.warn('EXT_color_buffer_float not available')
   }
 
-  // Data is already RGBA Float32Array (w*h*4) — upload directly
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data)
+  // RGBA (w*h*4): Float32Array, or half floats from the Mac app's decoder
+  const type = data instanceof Uint16Array ? gl.HALF_FLOAT : gl.FLOAT
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, type, data)
 
   return tex
 }
