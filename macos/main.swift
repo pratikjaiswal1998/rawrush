@@ -468,6 +468,8 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     private var pendingLoads: [(url: URL, browse: Bool)] = []
     private var reportedFolders: Set<String> = []
     private var reportedSaveError = false
+    /// While the page shows a message (JS alert): handles an arrow key.
+    private var alertArrowKey: ((NSEvent) -> Bool)?
 
     init(distRoot: URL) {
         schemeHandler = BundleSchemeHandler(root: distRoot)
@@ -637,6 +639,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                             context: nil, characters: chars, charactersIgnoringModifiers: chars,
                                             isARepeat: false, keyCode: key.code) {
+                if type == .keyDown, alertArrowKey?(event) == true { continue }
                 window.sendEvent(event)
             }
         }
@@ -680,8 +683,9 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = suggestedFilename
-        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        let folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        panel.nameFieldStringValue = Self.freeVersion(of: suggestedFilename, in: folder)
+        panel.directoryURL = folder
         panel.canCreateDirectories = true
         guard let window else { completionHandler(nil); return }
         panel.beginSheetModal(for: window) { result in
@@ -689,6 +693,20 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
             try? FileManager.default.removeItem(at: url)  // user already confirmed overwrite
             completionHandler(url)
         }
+    }
+
+    /// Exports are named `<photo>_v1.<ext>` by the page: this picks the first
+    /// `_vN` not already in `folder` (`_v2` if `_v1` exists, and so on).
+    static func freeVersion(of name: String, in folder: URL?) -> String {
+        let ext = (name as NSString).pathExtension
+        let stem = (name as NSString).deletingPathExtension
+        guard let folder, let mark = stem.range(of: "_v", options: .backwards),
+              let first = Int(stem[mark.upperBound...]), first > 0 else { return name }
+        let base = stem[..<mark.lowerBound]
+        func named(_ n: Int) -> String { ext.isEmpty ? "\(base)_v\(n)" : "\(base)_v\(n).\(ext)" }
+        var n = first
+        while FileManager.default.fileExists(atPath: folder.appendingPathComponent(named(n)).path) { n += 1 }
+        return named(n)
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
@@ -730,7 +748,35 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         guard let window else { alert.runModal(); completionHandler(); return }
-        alert.beginSheetModal(for: window) { _ in completionHandler() }
+        // An arrow key closes the message and keeps browsing in its direction,
+        // so a photo that won't open doesn't stop a run through the folder.
+        var monitor: Any?
+        alert.beginSheetModal(for: window) { [weak self] _ in
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            self?.alertArrowKey = nil
+            completionHandler()
+        }
+        let arrowKey: (NSEvent) -> Bool = { [weak self, weak window, weak alert] event in
+            guard let self, let window, let alert, window.attachedSheet === alert.window,
+                  let step = Self.browseStep(event) else { return false }
+            window.endSheet(alert.window)
+            self.browse(step)
+            return true
+        }
+        alertArrowKey = arrowKey
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { arrowKey($0) ? nil : $0 }
+    }
+
+    /// −1 for ← and ↑, +1 for → and ↓, as the page's arrow keys browse; nil
+    /// for other keys or with ⌘, ⌃ or ⌥ held.
+    private static func browseStep(_ event: NSEvent) -> Int? {
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return nil }
+        switch event.keyCode {
+        case 123, 126: return -1
+        case 124, 125: return 1
+        default: return nil
+        }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,

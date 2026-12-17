@@ -50,6 +50,10 @@ page isn't loaded yet, opens are queued in `pendingLoads` and replayed in
   deleted. Past either end nothing happens.
 - If the folder can't be read (macOS Files & Folders permission), an alert
   explains how to allow it, once per folder.
+- If a photo won't open, the page's error message (a JS `alert`, shown as a
+  sheet) blocks the page. While it's up, an arrow key closes it and browses on
+  in that direction (`alertArrowKey` in `main.swift`, a local key monitor), so
+  one bad file doesn't stop a run through the folder.
 - The current file is set by Open panel pick, `open(url)`, or each browse step.
 
 ## Per-photo saved edits

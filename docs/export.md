@@ -44,10 +44,13 @@ later.
 - Formats: JPEG, PNG, WebP. Quality slider 10–100 (default 92); PNG ignores it.
 - `canvasToBlob` uses `canvas.toBlob`; `downloadBlob` clicks a temporary
   `<a download>` (an HDR JPEG goes straight to `downloadBlob`). The file
-  name is `<original base name>_<timestamp>.<ext>`.
+  name is `<original base name>_v1.<ext>`; video exports are named the same
+  way. In the Mac app the save panel offers the first `_vN` not already in the
+  folder (`_v2` if `_v1` exists, and so on; `freeVersion` in `main.swift`). A
+  browser saves `_v1` and renames duplicates itself.
 - A rough size estimate is shown in the dialog.
 - In the Mac app, the download is intercepted by the Swift `WKDownloadDelegate`,
-  which shows an `NSSavePanel` (default folder: Pictures). The user has
+  which shows an `NSSavePanel` (folder: Pictures, name: the next free version). The user has
   already confirmed overwrite, so the existing file is removed first.
 
 ## Video export (`src/utils/video-export.ts`)

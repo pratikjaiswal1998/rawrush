@@ -169,7 +169,7 @@ export async function exportReelVideo(
   await done
 
   const blob = new Blob(chunks, { type: mimeType.split(';')[0] })
-  downloadBlob(blob, `${baseName}_${Date.now()}.${ext}`)
+  downloadBlob(blob, `${baseName}_v1.${ext}`)
 }
 
 /** Expose the ext that will actually be produced, for UI labelling */

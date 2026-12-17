@@ -30,9 +30,10 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
   - `runOpenPanelWith`: `NSOpenPanel` for the Open button. The picked file
     also becomes the folder-browsing anchor.
   - `WKDownloadDelegate`: exports arrive as downloads; an `NSSavePanel` asks
-    where (default Pictures).
+    where (default Pictures), offering the first free `_vN` name.
   - `runJavaScriptAlert/ConfirmPanel`: JS `alert`/`confirm` become `NSAlert`
-    sheets (the editor uses `alert` for errors).
+    sheets (the editor uses `alert` for errors). An arrow key closes an alert
+    sheet and browses on, as the arrow keys do in the page.
   - External `http(s)`/`mailto` links open in the default browser.
   - `webViewWebContentProcessDidTerminate`: reloads the page if the web process
     dies (large images can exhaust it).

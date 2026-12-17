@@ -87,6 +87,7 @@ export async function exportImage(
   baseName = 'edited',
 ): Promise<void> {
   const blob = await canvasToBlob(canvas, format, quality)
-  const filename = `${baseName}_${Date.now()}.${FORMAT_EXT[format]}`
+  // The Mac app turns _v1 into the next free version in the folder.
+  const filename = `${baseName}_v1.${FORMAT_EXT[format]}`
   downloadBlob(blob, filename)
 }

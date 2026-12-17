@@ -87,7 +87,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
       if (exportHdr && pipeline?.renderFullResHdr) {
         const hdr = await pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation)
         const blob = await encodeHdrJpeg(hdr.data, hdr.width, hdr.height, quality / 100)
-        downloadBlob(blob, `${baseName}_${Date.now()}.jpg`)
+        downloadBlob(blob, `${baseName}_v1.jpg`)
         return
       }
       const canvas = await renderFullRes()

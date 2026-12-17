@@ -18,6 +18,8 @@ Notable changes to RawRush. The format follows
   when an HDR photo is on a screen that can't show HDR.
 - JPEG export can save HDR: an "HDR (gain map)" option keeps the highlights in
   a gain map for Photos and other HDR-aware apps (macOS 15 or later).
+- When a photo won't open while you browse, an arrow key closes the error
+  message and moves on to the next photo in that direction.
 
 ### Changed
 
@@ -27,6 +29,8 @@ Notable changes to RawRush. The format follows
   half a second.
 - The editor draws with WebGPU, which can show HDR. The WebGL renderer stays
   as the fallback and gives the same picture.
+- Exports are named after the photo with a version instead of a timestamp:
+  `IMG_1234_v1.jpg`, or `_v2` and so on if that name is already in the folder.
 
 ### Fixed
 
