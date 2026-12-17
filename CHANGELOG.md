@@ -2,8 +2,7 @@
 
 Notable changes to the Mac app. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
-[Semantic Versioning](https://semver.org/). Mac releases are tagged
-`macos-vX.Y.Z`; the `vX.Y.Z` tags belong to the web app.
+[Semantic Versioning](https://semver.org/). Releases are tagged `vX.Y.Z`.
 
 ## [Unreleased]
 
@@ -35,5 +34,5 @@ later.
 
 - Choosing a photo with Open could do nothing at all.
 
-[Unreleased]: https://github.com/pratikjaiswal1998/raw-editor/compare/macos-v1.0.0...HEAD
-[1.0.0]: https://github.com/pratikjaiswal1998/raw-editor/releases/tag/macos-v1.0.0
+[Unreleased]: https://github.com/pratikjaiswal1998/raw-editor-mac/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/pratikjaiswal1998/raw-editor-mac/releases/tag/v1.0.0

@@ -1,15 +1,30 @@
-# RAW Editor
+# RAW Editor for Mac
 
-A browser-based RAW photo editor inspired by Adobe Lightroom Classic, built with React, TypeScript, and WebGL 2.
+A native macOS app for editing RAW photos (iPhone ProRAW and other DNGs, HEIC,
+JPEG and more), inspired by Adobe Lightroom Classic. It's built on the
+[RAW Editor](https://github.com/pratikjaiswal1998/raw-editor) web app's React +
+WebGL 2 editor, wrapped in a small Swift app.
 
-**[Open App](https://pratikjaiswal1998.github.io/raw-editor/)**
+## Install
+
+Download `RAW-Editor-<version>.dmg` from
+[Releases](https://github.com/pratikjaiswal1998/raw-editor-mac/releases), open
+it and drag **RAW Editor** to **Applications**. The app isn't notarized by Apple
+yet, so macOS blocks the first launch: open **System Settings › Privacy &
+Security** and click **Open Anyway** next to RAW Editor.
+
+Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Features
 
-- Open DNG, JPEG, PNG, TIFF, HEIC, WebP, AVIF, BMP, GIF, and SVG files
+- Open DNG, JPEG, PNG, TIFF, HEIC, WebP, AVIF, BMP, GIF, and SVG files, from
+  the Open button, File › Open… (⌘O) or "Open With" in Finder
+- Arrow keys step to the previous/next photo in the photo's folder; each photo
+  keeps its own edits
 - Non-destructive editing with full undo/redo history
 - WebGL 2 GPU-accelerated processing pipeline
-- Works offline as a PWA — installable on mobile and desktop
+- Trackpad pinch zoom, ⌘+ / ⌘− / ⌘0 to zoom or fit the photo
 
 ### Adjustments
 
@@ -32,13 +47,12 @@ A browser-based RAW photo editor inspired by Adobe Lightroom Classic, built with
 - Live histogram
 - Image rotation
 - Before/after comparison (long press)
-- JPEG export with quality control and mobile share sheet
+- Export to JPEG, PNG or WebP with quality control
 - Recent files with saved edit settings
-- Responsive: desktop sidebar layout + mobile tab bar
 
 ## Privacy
 
-Everything runs 100% in your browser. No images are uploaded anywhere. The app never stores your photos — only edit settings are saved locally.
+Everything runs on your Mac. No images are uploaded anywhere. The app never stores your photos — only edit settings are saved locally.
 
 ## Tech Stack
 
@@ -46,30 +60,15 @@ Everything runs 100% in your browser. No images are uploaded anywhere. The app n
 - WebGL 2 with GLSL shaders (2-pass rendering pipeline)
 - Zustand for state management
 - Web Workers for off-thread image decoding and mask rasterization
-- PWA with offline support
+- Swift + WKWebView native wrapper (`macos/`)
 
-## macOS app
-
-`macos/` wraps the built web app in a small native Swift/WKWebView app
-(Apple Silicon, macOS 14+): native Open/Save panels, export downloads,
-"Open With" from Finder for DNG/JPEG/HEIC and friends, arrow keys to step
-through the photo's folder, trackpad pinch zoom, and ⌘+ / ⌘− / ⌘0 to zoom
-the photo or fit it to the window. Changes are listed in
-[macos/CHANGELOG.md](macos/CHANGELOG.md).
-
-**Install:** download `RAW-Editor-<version>.dmg` from the
-[Mac releases](https://github.com/pratikjaiswal1998/raw-editor/releases)
-(tagged `macos-v…`), open it and drag RAW Editor to Applications. The app
-isn't notarized by Apple yet, so the first launch is blocked: open
-System Settings › Privacy & Security and click **Open Anyway** next to
-RAW Editor.
-
-**Build:**
+## Building
 
 ```bash
+npm ci
 ./macos/build-app.sh --install   # builds dist/, the app bundle and icon, installs to /Applications
 ./macos/build-app.sh --dmg       # also packages macos/build/RAW-Editor-<version>.dmg for a release
 ```
 
-The Mac app's version (`MAC_VERSION`, `MAC_BUILD`) lives in
-`macos/build-app.sh`, separate from the web app's `package.json`.
+The app's version (`MAC_VERSION`, `MAC_BUILD`) lives in `macos/build-app.sh`.
+Releases are tagged `vX.Y.Z`.

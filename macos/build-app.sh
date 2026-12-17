@@ -5,9 +5,8 @@
 #   ./macos/build-app.sh --dmg      # ...and package RAW-Editor-<version>.dmg for a release
 set -euo pipefail
 
-# The Mac app is versioned on its own (releases are tagged macos-vX.Y.Z; the
-# web app's package.json version and vX.Y.Z tags are separate). Bump
-# MAC_VERSION for each release (semver) and MAC_BUILD every time.
+# The app's version: releases are tagged vX.Y.Z. Bump MAC_VERSION for each
+# release (semver) and MAC_BUILD every time. package.json's version is unused.
 MAC_VERSION="1.0.0"
 MAC_BUILD="1"
 
