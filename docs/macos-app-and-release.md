@@ -109,6 +109,6 @@ Steps the script runs:
 - Apple Silicon only (no x86_64 or universal build).
 - The wrapper is not sandboxed. Folder browsing needs the user to grant Files &
   Folders access when macOS prompts.
-- The shipping web UI includes responsive/mobile layout (bottom sheet) left
-  over from the PWA; the Mac window always uses the desktop sidebar layout at
-  its minimum width.
+- The web UI still contains the PWA-era responsive layout (a bottom sheet with
+  tabs under a CSS breakpoint, a sidebar above it); the Mac window's 800 px
+  minimum width is where that breakpoint matters. Check `App.css` for the exact value.
