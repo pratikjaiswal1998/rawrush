@@ -20,6 +20,9 @@ Notable changes to RawRush. The format follows
   a gain map for Photos and other HDR-aware apps (macOS 15 or later).
 - When a photo won't open while you browse, an arrow key closes the error
   message and moves on to the next photo in that direction.
+- A Share button in the toolbar opens the macOS share menu (AirDrop,
+  Messages, Mail, Notes, Photos and more) with the photo and its edits, as a
+  full-size JPEG that keeps HDR when the photo is HDR.
 
 ### Changed
 

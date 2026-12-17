@@ -31,7 +31,9 @@ where you left off. Edits are saved as one small file per photo in
 ### Save it your way, photo or video
 
 Pick JPEG, PNG or WebP with one click and a quality slider, or save the photo as
-a short video in 9:16, 4:5 or 1:1, ready to post as a reel or story.
+a short video in 9:16, 4:5 or 1:1, ready to post as a reel or story. Or press
+Share to send the edited photo with AirDrop, Messages or Mail, or add it to
+Photos, straight from the Mac's share menu.
 
 ### HDR
 

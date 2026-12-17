@@ -23,6 +23,9 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
     macOS can't decode it. See [image-pipeline.md](image-pipeline.md).
   - `/__encode-hdr?w=&h=&quality=`: half floats in, HDR JPEG with a gain map
     out (macOS 15+). See [export.md](export.md).
+  - `/__share?name=&x=&y=&w=&h=`: a JPEG in; saved to a temporary file
+    (`ShareFiles`) and shown in the macOS share menu at that rect, the page's
+    Share button. See [export.md](export.md).
 
   Request bodies must be `ArrayBuffer`s: a `Blob` body reaches the handler
   empty.
@@ -54,7 +57,7 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
 | web → Swift | `webkit.messageHandlers.rawEditorBrowse.postMessage(±1)` | Arrow keys step through the folder. Registered through `ScriptMessageRelay`, which avoids a retain cycle |
 | Swift → web | `window.__rawEditorOpenURL(src, name, browse)` | Open a served file. Swift polls up to 5 s for it to exist |
 | Swift → web | `window.__rawEditorZoom('in'\|'out'\|'fit')` | View menu zoom |
-| Swift → web | `window.__rawRushApp = {decode, hdrExport}` | Set before the page loads: the app decodes photos; it can write HDR JPEGs (macOS 15+) |
+| Swift → web | `window.__rawRushApp = {decode, hdrExport, share}` | Set before the page loads: the app decodes photos; it can write HDR JPEGs (macOS 15+); it has the share menu |
 | Swift → web | `window.__rawRushScreenInfo = {headroom}` and a `rawrush-screen` event | The window's screen's potential EDR headroom (1 = SDR), at load and when the window changes screens or display settings change |
 | Types | `src/vite-env.d.ts` | Declares them all |
 
@@ -76,7 +79,9 @@ stores, the renderer, and constructors for extra WebGL or WebGPU renderers to
 compare them), keeps running while the window is hidden (a locked screen), and
 the app quits 10 s after the status file even if the window can't draw a
 snapshot. The JSON's second line includes each screen's EDR headroom
-(`edr`).
+(`edr`). Test runs don't show the share menu (it could take the user's
+clicks); the JSON's `share` says what it would have shown: the file, its size
+and the anchor rect.
 
 ## Building (`macos/build-app.sh`)
 

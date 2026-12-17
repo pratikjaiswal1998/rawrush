@@ -32,7 +32,7 @@ worker files. All processing is local; nothing is uploaded.
 | `src/raw/` | `decode-photo.ts` (which decoder), `native-decode.ts` (the Mac app's decoder and HDR JPEG writer); DNG/TIFF parsing, lossless JPEG decode, demosaic, color matrix, `raw-worker.ts` |
 | `src/engine/` | `Renderer` interface and `createRenderer`; `GpuPipeline` (WebGPU, WGSL in `shaders/renderer.wgsl`) and `RenderPipeline` (WebGL 2, GLSL in `shaders/`); shader compile and texture helpers |
 | `src/masks/` | Local Looks types, rasterizer (`shapes.ts`), `mask-worker.ts` |
-| `src/utils/` | `file-io` (file input, encode, download), `video-export`, `recent-files` (saved edits: files via the Mac app, IndexedDB in a browser), `recent-edits` |
+| `src/utils/` | `file-io` (file input, encode, download), `video-export`, `share` (the Mac share menu), `recent-files` (saved edits: files via the Mac app, IndexedDB in a browser), `recent-edits` |
 | `macos/` | `main.swift` wrapper, `Info.plist`, `make-icon.swift`, `build-app.sh` |
 
 ## State

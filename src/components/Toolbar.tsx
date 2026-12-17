@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
 import { getRecentFile, saveRecentFile } from '../utils/recent-files'
@@ -7,6 +7,7 @@ import { RecentDropdown } from './RecentDropdown'
 import { decodePhoto, photoShown, redecodeForHdr } from '../raw/decode-photo'
 import { hasNativeDecoder, rememberAppFile } from '../raw/native-decode'
 import { useHdrStore, wantHdr } from '../state/hdr-store'
+import { canShare, sharePhoto } from '../utils/share'
 
 // Map EXIF orientation to rotation degrees
 function exifOrientationToRotation(orientation: number): number {
@@ -56,6 +57,7 @@ function enqueueLoad(job: () => Promise<void>): Promise<void> {
 
 export function Toolbar() {
   const fileName = useEditorStore((s) => s.fileName)
+  const [sharing, setSharing] = useState(false)
   const setImage = useEditorStore((s) => s.setImage)
   const setLoading = useEditorStore((s) => s.setLoading)
   const undo = useEditorStore((s) => s.undo)
@@ -240,6 +242,25 @@ export function Toolbar() {
             <rect x="3" y="12" width="4" height="8" /><rect x="10" y="6" width="4" height="14" /><rect x="17" y="2" width="4" height="18" />
           </svg>
         </button>
+        {/* The macOS share menu, like Share in Photos or Preview (Mac app only). */}
+        {canShare() && <button
+          className="toolbar-btn toolbar-share"
+          onClick={(e) => {
+            const anchor = e.currentTarget.getBoundingClientRect()
+            setSharing(true)
+            sharePhoto(anchor)
+              .catch((err) => alert(`Couldn’t share the photo: ${err instanceof Error ? err.message : err}`))
+              .finally(() => setSharing(false))
+          }}
+          disabled={!fileName || sharing}
+          aria-busy={sharing}
+          aria-label="Share"
+          title={sharing ? 'Preparing the photo…' : 'Share: AirDrop, Messages, Mail and more'}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 3v12" /><path d="M8 7l4-4 4 4" /><path d="M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2" />
+          </svg>
+        </button>}
       </div>
     </div>
   )

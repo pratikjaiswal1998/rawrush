@@ -43,7 +43,7 @@ interface Window {
 // the page (native-decode.ts), and how far above SDR white the window's
 // screen can show (1 = SDR only), updated with a 'rawrush-screen' event.
 interface Window {
-  __rawRushApp?: { decode: boolean; hdrExport: boolean }
+  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean }
   __rawRushScreenInfo?: { headroom: number }
   __rawRushGpuError?: string
   // Test runs (--snapshot) only: the editor state for --eval scripts (main.tsx).

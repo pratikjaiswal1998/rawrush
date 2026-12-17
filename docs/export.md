@@ -53,6 +53,22 @@ later.
   which shows an `NSSavePanel` (folder: Pictures, name: the next free version). The user has
   already confirmed overwrite, so the existing file is removed first.
 
+## Share (`src/utils/share.ts`, Mac app only)
+
+The toolbar's Share button opens the macOS share menu (AirDrop, Messages,
+Mail, Notes, Photos and the rest), like Share in Photos or Preview.
+
+1. `sharePhoto` renders the photo with its edits at full size, as for an
+   export, and encodes a JPEG (quality 92): with an HDR gain map when the
+   photo on screen is HDR and the app can write one, else SDR.
+2. It POSTs the JPEG to the app's `/__share?name=<photo>.jpg&x=&y=&w=&h=`,
+   with the button's rect in CSS pixels.
+3. `ShareFiles.save` writes it to the temporary folder `RawRush Share`, one
+   subfolder per share, emptied at the next launch. The window controller
+   shows an `NSSharingServicePicker` for that file under the button.
+
+A 12 MP photo takes about 0.2 s from the click to the menu.
+
 ## Video export (`src/utils/video-export.ts`)
 
 Turns the still into a short clip, for reels or stories.

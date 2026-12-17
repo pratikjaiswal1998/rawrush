@@ -23,6 +23,9 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     private let lock = NSLock()
     private var externalFiles: [String: URL] = [:]
     private var externalOrder: [String] = []
+    /// Shows the macOS share menu for a saved photo at a rect in the page
+    /// (CSS pixels). Set by the window controller; main thread.
+    var onShare: ((URL, CGRect) -> Void)?
 
     init(root: URL) { self.root = root }
 
@@ -51,6 +54,10 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         let path = url.path
         if task.request.httpMethod == "POST", path == "/__decode" || path == "/__encode-hdr" {
             serveCodec(task, url: url)
+            return
+        }
+        if task.request.httpMethod == "POST", path == "/__share" {
+            serveShare(task, url: url)
             return
         }
 
@@ -143,6 +150,39 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
                     ])!)
                     task.didReceive(text)
                 }
+                task.didFinish()
+            }
+        }
+    }
+
+    /// POST /__share?name=&x=&y=&w=&h= with a JPEG (the photo with its edits):
+    /// saves it as a temporary file and shows the macOS share menu at that
+    /// rect, the page's Share button.
+    private func serveShare(_ task: WKURLSchemeTask, url: URL) {
+        let id = ObjectIdentifier(task)
+        running.insert(id)
+        let request = task.request
+        var query: [String: String] = [:]
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.forEach { query[$0.name] = $0.value ?? "" }
+        func number(_ key: String) -> Double { Double(query[key] ?? "") ?? 0 }
+        let rect = CGRect(x: number("x"), y: number("y"), width: number("w"), height: number("h"))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { () throws -> URL in
+                let body = request.httpBody ?? request.httpBodyStream.map(Self.readAll) ?? Data()
+                return try ShareFiles.save(body, named: query["name"] ?? "")
+            }
+            DispatchQueue.main.async {
+                guard self.running.remove(id) != nil else { return }
+                var status = 200, text = "ok"
+                switch result {
+                case .success(let file): self.onShare?(file, rect)
+                case .failure(let error): (status, text) = (422, error.localizedDescription)
+                }
+                let data = Data(text.utf8)
+                task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: [
+                    "Content-Type": "text/plain; charset=utf-8", "Content-Length": "\(data.count)", "Cache-Control": "no-store",
+                ])!)
+                task.didReceive(data)
                 task.didFinish()
             }
         }
@@ -299,6 +339,28 @@ enum PhotoCodec {
             throw Failure("macOS couldn’t write the JPEG.")
         }
         return (jpeg, isHDR)
+    }
+}
+
+// MARK: - Sharing
+
+/// Photos handed to the macOS share menu are files in a temporary folder,
+/// one subfolder per share (AirDrop or Mail may still be reading an earlier
+/// one). The folder is emptied at launch.
+enum ShareFiles {
+    static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("RawRush Share", isDirectory: true)
+
+    static func clear() { try? FileManager.default.removeItem(at: folder) }
+
+    static func save(_ jpeg: Data, named name: String) throws -> URL {
+        guard jpeg.starts(with: [0xFF, 0xD8]) else { throw PhotoCodec.Failure("The photo to share arrived incomplete.") }
+        var fileName = (name as NSString).lastPathComponent.replacingOccurrences(of: ":", with: "-")
+        if fileName.isEmpty || fileName.hasPrefix(".") { fileName = "Photo.jpg" }
+        let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent(fileName)
+        try jpeg.write(to: file)
+        return file
     }
 }
 
@@ -501,6 +563,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         window.collectionBehavior.insert(.fullScreenPrimary)
         super.init(window: window)
         placeWindow(window)
+        schemeHandler.onShare = { [weak self] file, rect in self?.share(file, from: rect) }
 
         webView.uiDelegate = self
         webView.navigationDelegate = self
@@ -517,7 +580,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         // far above SDR white the window's screen can show (src/state/hdr-store.ts).
         let headroom = (window.screen ?? NSScreen.main)?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
         webView.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
+            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
                 + (CommandLine.arguments.contains("--snapshot") ? " window.__rawRushTest = true;" : ""),
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
@@ -604,6 +667,28 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         guard force || headroom != reportedHeadroom else { return }
         reportedHeadroom = headroom
         webView.evaluateJavaScript("window.__rawRushScreenInfo = {headroom: \(headroom)}; window.dispatchEvent(new Event('rawrush-screen'))", completionHandler: nil)
+    }
+
+    // The page's Share button: the macOS share menu (AirDrop, Messages, Mail,
+    // Notes, Photos…) for the photo with its edits, under the button.
+    private var sharePicker: NSSharingServicePicker?
+    /// Test runs (`--snapshot`) don't show the menu (it could take the
+    /// user's clicks); they report what it would show in the status JSON.
+    private(set) var shareReportForTesting = ""
+
+    func share(_ file: URL, from rect: CGRect) {
+        // CSS pixels are the web view's points (the page isn't zoomed).
+        var anchor = NSRect(x: rect.minX, y: rect.minY, width: max(rect.width, 1), height: max(rect.height, 1))
+        if !webView.isFlipped { anchor.origin.y = webView.bounds.height - anchor.maxY }
+        let below: NSRectEdge = webView.isFlipped ? .maxY : .minY
+        if CommandLine.arguments.contains("--snapshot") {
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            shareReportForTesting = "\(file.path) \(size) bytes at [\(Int(anchor.minX)),\(Int(anchor.minY)),\(Int(anchor.width)),\(Int(anchor.height))] in \(Int(webView.bounds.width))x\(Int(webView.bounds.height)) flipped:\(webView.isFlipped)"
+            return
+        }
+        let picker = NSSharingServicePicker(items: [file])
+        sharePicker = picker
+        picker.show(relativeTo: anchor, of: webView, preferredEdge: below)
     }
 
     private func reportUnreadable(_ folder: URL, _ error: Error) {
@@ -809,6 +894,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let dist = Bundle.main.resourceURL?.appendingPathComponent("web") else { fatalError("missing web resources") }
+        ShareFiles.clear()
         controller = EditorWindowController(distRoot: dist)
         controller?.showWindow(nil)
         launchOpens.forEach { controller?.open($0) }
@@ -863,7 +949,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         let closeRect = close.flatMap { $0.superview?.convert($0.frame, to: nil) }
                         let zoomRect = zoom.flatMap { $0.superview?.convert($0.frame, to: nil) }
                         let webRect = controller.webView.convert(controller.webView.bounds, to: nil)
-                        status += "\n{\"window\":\(r(window.frame)),\"screenVisible\":\(r(window.screen?.visibleFrame)),\"web\":\(r(webRect)),\"close\":\(r(closeRect)),\"zoomBtn\":\(r(zoomRect)),\"movable\":\(window.isMovable),\"keysToWeb\":\(window.firstResponder === controller.webView),\"sheet\":\(window.attachedSheet != nil),\"edr\":\"\(edrReport(window))\"}"
+                        status += "\n{\"window\":\(r(window.frame)),\"screenVisible\":\(r(window.screen?.visibleFrame)),\"web\":\(r(webRect)),\"close\":\(r(closeRect)),\"zoomBtn\":\(r(zoomRect)),\"movable\":\(window.isMovable),\"keysToWeb\":\(window.firstResponder === controller.webView),\"sheet\":\(window.attachedSheet != nil),\"edr\":\"\(edrReport(window))\",\"share\":\"\(controller.shareReportForTesting)\"}"
                         // Title bar strip as an image (the web content is drawn out of process, so it shows blank here)
                         if let frameView = window.contentView?.superview,
                            let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) {
