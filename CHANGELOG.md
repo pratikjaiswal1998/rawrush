@@ -1,6 +1,6 @@
-# RAW Editor for Mac: changelog
+# RawRush changelog
 
-Notable changes to the Mac app. The format follows
+Notable changes to RawRush. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/). Releases are tagged `vX.Y.Z`.
 
@@ -8,8 +8,8 @@ Notable changes to the Mac app. The format follows
 
 ## [1.0.0] - 2026-12-17
 
-First release of the native Mac app, for Apple Silicon Macs on macOS 14 or
-later.
+First release of RawRush, the Mac app built on the RAW Editor web app, for
+Apple Silicon Macs on macOS 14 or later. Masks are called Local Looks here.
 
 ### Added
 
@@ -34,5 +34,5 @@ later.
 
 - Choosing a photo with Open could do nothing at all.
 
-[Unreleased]: https://github.com/pratikjaiswal1998/raw-editor-mac/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/pratikjaiswal1998/raw-editor-mac/releases/tag/v1.0.0
+[Unreleased]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/pratikjaiswal1998/rawrush/releases/tag/v1.0.0

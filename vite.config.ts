@@ -10,9 +10,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png'],
       manifest: {
-        name: 'RAW Editor',
-        short_name: 'RAWEdit',
-        description: 'Lightweight RAW photo editor for iPhone ProRAW',
+        name: 'RawRush',
+        short_name: 'RawRush',
+        description: 'The essential photo viewer and editor for Mac',
         theme_color: '#1a1a1a',
         background_color: '#1a1a1a',
         display: 'standalone',

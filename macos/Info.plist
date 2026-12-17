@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>RAW Editor</string>
-  <key>CFBundleDisplayName</key><string>RAW Editor</string>
+  <key>CFBundleName</key><string>RawRush</string>
+  <key>CFBundleDisplayName</key><string>RawRush</string>
   <key>CFBundleIdentifier</key><string>io.github.pratikjaiswal1998.raweditor</string>
-  <key>CFBundleExecutable</key><string>RAWEditor</string>
+  <key>CFBundleExecutable</key><string>RawRush</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>__VERSION__</string>

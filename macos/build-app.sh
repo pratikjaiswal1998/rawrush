@@ -1,8 +1,8 @@
 #!/bin/bash
-# Build "RAW Editor.app" (native macOS wrapper around the web app).
+# Build "RawRush.app" (native macOS wrapper around the web app).
 #   ./macos/build-app.sh            # build into macos/build/
 #   ./macos/build-app.sh --install  # ...and copy it to /Applications
-#   ./macos/build-app.sh --dmg      # ...and package RAW-Editor-<version>.dmg for a release
+#   ./macos/build-app.sh --dmg      # ...and package RawRush-<version>.dmg for a release
 set -euo pipefail
 
 # The app's version: releases are tagged vX.Y.Z. Bump MAC_VERSION for each
@@ -23,7 +23,7 @@ done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 OUT="$HERE/build"
-APP="$OUT/RAW Editor.app"
+APP="$OUT/RawRush.app"
 
 echo "==> Building web app"
 (cd "$ROOT" && npm run build)
@@ -39,7 +39,7 @@ sed -e "s/__VERSION__/$MAC_VERSION/g" -e "s/__BUILD__/$MAC_BUILD/g" "$HERE/Info.
 echo "==> Compiling Swift wrapper (arm64)"
 swiftc -O -target arm64-apple-macos14.0 \
   -framework AppKit -framework WebKit -framework UniformTypeIdentifiers \
-  "$HERE/main.swift" -o "$APP/Contents/MacOS/RAWEditor"
+  "$HERE/main.swift" -o "$APP/Contents/MacOS/RawRush"
 
 echo "==> Icon"
 ICONSET="$OUT/AppIcon.iconset"
@@ -59,15 +59,15 @@ codesign --force --deep --sign - "$APP"
 if [[ $DMG == 1 ]]; then
   # Drag-to-install disk image: the app next to a link to /Applications.
   echo "==> Disk image"
-  DMG_PATH="$OUT/RAW-Editor-$MAC_VERSION.dmg"
+  DMG_PATH="$OUT/RawRush-$MAC_VERSION.dmg"
   STAGE="$OUT/dmg"
   rm -rf "$STAGE" "$DMG_PATH" && mkdir -p "$STAGE"
   cp -R "$APP" "$STAGE/"
   ln -s /Applications "$STAGE/Applications"
   if diskutil image create from -h >/dev/null 2>&1; then
-    diskutil image create from --format UDZO --volumeName "RAW Editor $MAC_VERSION" "$STAGE" "$DMG_PATH" >/dev/null
+    diskutil image create from --format UDZO --volumeName "RawRush $MAC_VERSION" "$STAGE" "$DMG_PATH" >/dev/null
   else # older macOS without `diskutil image`
-    hdiutil create -volname "RAW Editor $MAC_VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG_PATH" >/dev/null
+    hdiutil create -volname "RawRush $MAC_VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG_PATH" >/dev/null
   fi
   rm -rf "$STAGE"
   echo "Disk image: $DMG_PATH"
@@ -75,13 +75,13 @@ fi
 
 if [[ $INSTALL == 1 ]]; then
   echo "==> Installing to /Applications"
-  rm -rf "/Applications/RAW Editor.app"
-  cp -R "$APP" "/Applications/RAW Editor.app"
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/RAW Editor.app" || true
+  rm -rf "/Applications/RawRush.app"
+  cp -R "$APP" "/Applications/RawRush.app"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/RawRush.app" || true
   # Make Finder/Dock pick up the new icon instead of a cached generic one
-  touch "/Applications/RAW Editor.app"
+  touch "/Applications/RawRush.app"
   killall Dock 2>/dev/null || true
-  echo "Installed: /Applications/RAW Editor.app"
+  echo "Installed: /Applications/RawRush.app"
 else
   echo "Built: $APP"
 fi

@@ -1,4 +1,4 @@
-// RAW Editor — native macOS wrapper.
+// RawRush — native macOS wrapper.
 // Hosts the built web app (dist/) in a WKWebView, served from inside the app
 // bundle through a custom URL scheme so module workers, IndexedDB and
 // sessionStorage get a stable origin. Adds what a browser tab would give:
@@ -162,7 +162,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
-        window.title = "RAW Editor"
+        window.title = "RawRush"
         window.titlebarAppearsTransparent = true
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(srgbRed: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255, alpha: 1)
@@ -252,7 +252,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         guard reportedFolders.insert(folder.path).inserted, let window else { return }
         let alert = NSAlert()
         alert.messageText = "Can’t browse “\(folder.lastPathComponent)”"
-        alert.informativeText = "\(error.localizedDescription)\n\nTo step through its photos with the arrow keys, allow RAW Editor in System Settings › Privacy & Security › Files & Folders."
+        alert.informativeText = "\(error.localizedDescription)\n\nTo step through its photos with the arrow keys, allow RawRush in System Settings › Privacy & Security › Files & Folders."
         alert.beginSheetModal(for: window)
     }
 
@@ -358,7 +358,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let alert = NSAlert()
-        alert.messageText = "RAW Editor"
+        alert.messageText = "RawRush"
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         guard let window else { alert.runModal(); completionHandler(); return }
@@ -368,7 +368,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
-        alert.messageText = "RAW Editor"
+        alert.messageText = "RawRush"
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Cancel")
@@ -399,7 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller?.showWindow(nil)
         launchOpens.forEach { controller?.open($0) }
         launchOpens.removeAll()
-        // Test hook: `RAW Editor --open <file>`
+        // Test hook: `RawRush --open <file>`
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--open"), i + 1 < args.count {
             controller?.open(URL(fileURLWithPath: args[i + 1]))
@@ -498,10 +498,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About RAW Editor", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "About RawRush", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide RAW Editor", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Quit RAW Editor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Hide RawRush", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit RawRush", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
 

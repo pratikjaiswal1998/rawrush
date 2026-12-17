@@ -86,7 +86,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
     <div className="mask-panel">
       {/* Add mask buttons */}
       <div className="mask-add-section">
-        <span className="section-title">Add Mask</span>
+        <span className="section-title">Add a Local Look</span>
         <div className="mask-shape-grid">
           {SHAPE_OPTIONS.map((opt) => (
             <button
@@ -109,7 +109,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
             <button
               className="mask-clear-all-btn"
               onClick={clearAllMasks}
-              title="Remove all masks"
+              title="Remove all Local Looks"
             >
               Clear All
             </button>
@@ -151,14 +151,14 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                 <button
                   className="mask-action-btn"
                   onClick={(e) => { e.stopPropagation(); toggleMaskInvert(mask.id) }}
-                  title="Invert mask"
+                  title="Invert this look"
                 >
                   ◑
                 </button>
                 <button
                   className="mask-action-btn"
                   onClick={(e) => { e.stopPropagation(); duplicateMask(mask.id) }}
-                  title="Duplicate mask"
+                  title="Duplicate this look"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <rect x="9" y="9" width="13" height="13" rx="2"/>
@@ -168,7 +168,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                 <button
                   className="mask-action-btn danger"
                   onClick={(e) => { e.stopPropagation(); removeMask(mask.id) }}
-                  title="Delete mask"
+                  title="Delete this look"
                 >
                   ✕
                 </button>

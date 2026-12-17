@@ -17,7 +17,7 @@ const TABS: { id: AdjustmentTab; label: string }[] = [
   { id: 'color', label: 'Color' },
   { id: 'hsl', label: 'HSL' },
   { id: 'grading', label: 'Grading' },
-  { id: 'masks', label: 'Masks' },
+  { id: 'masks', label: 'Looks' },
   { id: 'export', label: 'Export' },
 ]
 
@@ -213,7 +213,7 @@ export function Editor() {
             <div className="sidebar-panel-content">
               <ColorGradingPanel showAll />
             </div>
-            <span className="sidebar-section-header">Masks</span>
+            <span className="sidebar-section-header">Local Looks</span>
             <div className="sidebar-panel-content">
               <MaskPanel showAll />
             </div>
