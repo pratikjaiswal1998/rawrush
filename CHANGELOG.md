@@ -13,6 +13,10 @@ Apple Silicon Macs on macOS 14 or later. Masks are called Local Looks here.
 
 ### Added
 
+- Every photo's edits are saved as a small file in Documents › RawRush saves
+  and come back however the photo is opened: arrow keys, Finder or the Open
+  button. Photos with the same name are told apart by their file size. Edits
+  saved by earlier builds move there on first launch.
 - A native window around the editor: the standard Open and Save panels,
   exports saved as downloads, and "Open With" from Finder for DNG, JPEG,
   HEIC, PNG, TIFF and other image types.

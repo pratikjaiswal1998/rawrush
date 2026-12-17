@@ -134,6 +134,91 @@ final class ScriptMessageRelay: NSObject, WKScriptMessageHandler {
     }
 }
 
+// MARK: - Saved edits (Documents › RawRush saves)
+
+/// Each photo's edits live in a small JSON file in ~/Documents/RawRush saves,
+/// named after the photo and its size (recent-files.ts picks the names). The
+/// page calls `webkit.messageHandlers.rawRushSaves.postMessage({op, ...})`,
+/// which returns a promise. Test hook: `--saves-dir <folder>` saves elsewhere.
+final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
+    static let folder: URL = {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--saves-dir"), i + 1 < args.count {
+            return URL(fileURLWithPath: args[i + 1], isDirectory: true)
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RawRush saves", isDirectory: true)
+    }()
+    private let queue = DispatchQueue(label: "RawRush.EditSaves")
+    private let onWriteError: (Error) -> Void
+    init(onWriteError: @escaping (Error) -> Void) { self.onWriteError = onWriteError }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let body = message.body as? [String: Any], let op = body["op"] as? String else {
+            replyHandler(nil, "Bad message"); return
+        }
+        queue.async {
+            do {
+                let reply = try self.handle(op, body)
+                DispatchQueue.main.async { replyHandler(reply, nil) }
+            } catch {
+                DispatchQueue.main.async {
+                    if op == "put" { self.onWriteError(error) }
+                    replyHandler(nil, error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// `<folder>/<file>.json`, with the name made safe for a file name.
+    private func fileURL(_ body: [String: Any]) throws -> URL {
+        guard var name = body["file"] as? String, !name.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+        name = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        while name.hasPrefix(".") { name.removeFirst() }
+        while name.utf8.count > 240 { name.removeLast() }
+        return Self.folder.appendingPathComponent(name + ".json")
+    }
+
+    private func handle(_ op: String, _ body: [String: Any]) throws -> Any {
+        let fm = FileManager.default
+        switch op {
+        case "get":
+            let url = try fileURL(body)
+            guard fm.fileExists(atPath: url.path) else { return NSNull() }
+            return try String(contentsOf: url, encoding: .utf8)
+        case "put":
+            let url = try fileURL(body)
+            guard let json = body["json"] as? String else { throw CocoaError(.coderInvalidValue) }
+            if body["ifAbsent"] as? Bool == true, fm.fileExists(atPath: url.path) { return false }
+            try fm.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try Data(json.utf8).write(to: url, options: .atomic)
+            if let ms = (body["modified"] as? NSNumber)?.doubleValue {
+                try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: ms / 1000)], ofItemAtPath: url.path)
+            }
+            return true
+        case "delete", "trash":
+            let url = try fileURL(body)
+            guard fm.fileExists(atPath: url.path) else { return false }
+            if op == "trash" { try fm.trashItem(at: url, resultingItemURL: nil) } else { try fm.removeItem(at: url) }
+            return true
+        case "recent":
+            // The most recently opened or edited, newest first.
+            let limit = (body["limit"] as? NSNumber)?.intValue ?? 10
+            let key = URLResourceKey.contentModificationDateKey
+            guard let urls = try? fm.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [key],
+                                                         options: [.skipsHiddenFiles]) else { return [String]() }
+            let dated = urls.filter { $0.pathExtension == "json" }.map {
+                ($0, (try? $0.resourceValues(forKeys: [key]).contentModificationDate) ?? .distantPast)
+            }
+            return dated.sorted { $0.1 > $1.1 }.prefix(limit)
+                .compactMap { try? String(contentsOf: $0.0, encoding: .utf8) }
+        default:
+            throw CocoaError(.featureUnsupported)
+        }
+    }
+}
+
 // MARK: - Window controller
 
 final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
@@ -143,6 +228,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     private var pageLoaded = false
     private var pendingLoads: [(url: URL, browse: Bool)] = []
     private var reportedFolders: Set<String> = []
+    private var reportedSaveError = false
 
     init(distRoot: URL) {
         schemeHandler = BundleSchemeHandler(root: distRoot)
@@ -180,6 +266,9 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
             guard let step = (body as? NSNumber)?.intValue, step != 0 else { return }
             self?.browse(step > 0 ? 1 : -1)
         }, name: "rawEditorBrowse")
+        webView.configuration.userContentController.addScriptMessageHandler(
+            EditSaves { [weak self] error in self?.reportSaveError(error) },
+            contentWorld: .page, name: "rawRushSaves")
         // Keys reach the page without clicking into it first.
         window.initialFirstResponder = webView
         webView.load(URLRequest(url: URL(string: "\(appScheme)://\(appHost)\(basePath)index.html")!))
@@ -253,6 +342,16 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         let alert = NSAlert()
         alert.messageText = "Can’t browse “\(folder.lastPathComponent)”"
         alert.informativeText = "\(error.localizedDescription)\n\nTo step through its photos with the arrow keys, allow RawRush in System Settings › Privacy & Security › Files & Folders."
+        alert.beginSheetModal(for: window)
+    }
+
+    private func reportSaveError(_ error: Error) {
+        // Once per launch: every edit tries to save.
+        guard !reportedSaveError, let window else { return }
+        reportedSaveError = true
+        let alert = NSAlert()
+        alert.messageText = "Can’t save your edits"
+        alert.informativeText = "RawRush keeps each photo’s edits in Documents › RawRush saves, but couldn’t write there: \(error.localizedDescription)\n\nAllow RawRush in System Settings › Privacy & Security › Files & Folders."
         alert.beginSheetModal(for: window)
     }
 

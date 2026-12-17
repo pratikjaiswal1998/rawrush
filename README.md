@@ -20,8 +20,10 @@ rotate or invert any look.
 ### Browse your folders, keep your edits
 
 Open one photo and step through every photo in its folder with the arrow keys,
-in Finder's order. Photos you edit keep their edits, so you can flip away and
-come back to pick up where you left off.
+in Finder's order. Every photo you edit keeps its edits, however you open it
+again (arrow keys, Finder or the Open button), so you can flip away and pick up
+where you left off. Edits are saved as one small file per photo in
+**Documents › RawRush saves**, so they're easy to find and back up.
 
 ### Save it your way, photo or video
 

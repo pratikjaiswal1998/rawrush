@@ -156,11 +156,12 @@ export function Toolbar() {
     // the next photo from showing.
     await persistCurrentEdits().catch(() => {})
 
-    const saved = browse ? await getRecentFile(file.name).catch(() => undefined) : undefined
+    // Every photo comes back with its saved edits, however it's opened.
+    const saved = await getRecentFile(file.name, file.size).catch(() => undefined)
     if (saved) {
       useEditorStore.getState().restoreImage(result.data, result.width, result.height, saved)
-      markEditBaseline()
-      await saveRecentFile({ ...saved, openedAt: Date.now() }).catch(() => {})
+      markEditBaseline(file.size)
+      await saveRecentFile({ ...saved, handle: handle ?? saved.handle, openedAt: Date.now() }).catch(() => {})
       return
     }
 
@@ -174,13 +175,14 @@ export function Toolbar() {
         finalRotation = autoRotation
       }
     }
-    markEditBaseline()
+    markEditBaseline(file.size)
     if (browse) return
 
     // Save/update recent entry
     const storeAfter = useEditorStore.getState()
     await saveRecentFile({
       fileName: file.name,
+      fileSize: file.size,
       openedAt: Date.now(),
       handle,
       adjustments: isRestore ? storeBefore.adjustments : storeAfter.adjustments,

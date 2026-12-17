@@ -8,6 +8,7 @@ import {
   getFileFromHandle,
   type RecentFile,
 } from '../utils/recent-files'
+import { markEditBaseline } from '../utils/recent-edits'
 import type { WorkerResponse } from '../raw/raw-worker'
 
 function relativeTime(ts: number): string {
@@ -74,6 +75,7 @@ export function RecentDropdown() {
         }).catch((err) => { worker.terminate(); reject(err) })
       })
       restoreImage(result.data, result.width, result.height, recent)
+      markEditBaseline(recent.fileSize)
       await saveRecentFile({ ...recent, openedAt: Date.now() })
       setActiveTab('light')
     } catch (e) {
@@ -84,9 +86,9 @@ export function RecentDropdown() {
     }
   }
 
-  const handleDelete = async (fileName: string, e: React.MouseEvent) => {
+  const handleDelete = async (recent: RecentFile, e: React.MouseEvent) => {
     e.stopPropagation()
-    await deleteRecentFile(fileName)
+    await deleteRecentFile(recent.fileName, recent.fileSize)
     void refresh()
   }
 
@@ -109,7 +111,7 @@ export function RecentDropdown() {
             <div className="recent-dd-empty">No recent files</div>
           ) : (
             files.map((f) => (
-              <div key={f.fileName} className="recent-dd-item">
+              <div key={`${f.fileName} [${f.fileSize}]`} className="recent-dd-item">
                 <button
                   className="recent-dd-load"
                   onClick={() => void handleReload(f)}
@@ -120,7 +122,7 @@ export function RecentDropdown() {
                 </button>
                 <button
                   className="recent-dd-del"
-                  onClick={(e) => void handleDelete(f.fileName, e)}
+                  onClick={(e) => void handleDelete(f, e)}
                   title="Remove from recent"
                 >
                   ×

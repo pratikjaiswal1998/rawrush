@@ -18,9 +18,15 @@ interface Window {
 }
 
 // Only inside the native macOS wrapper: arrow keys ask it for the previous
-// (-1) or next (1) photo in the current photo's folder.
+// (-1) or next (1) photo in the current photo's folder, and rawRushSaves reads
+// and writes the save files in Documents › RawRush saves (recent-files.ts).
 interface Window {
-  webkit?: { messageHandlers?: { rawEditorBrowse?: { postMessage: (step: number) => void } } }
+  webkit?: {
+    messageHandlers?: {
+      rawEditorBrowse?: { postMessage: (step: number) => void }
+      rawRushSaves?: { postMessage: (message: object) => Promise<unknown> }
+    }
+  }
 }
 
 // Set by Canvas; called by the native macOS wrapper's View menu.

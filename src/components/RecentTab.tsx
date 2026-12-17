@@ -8,6 +8,7 @@ import {
   getFileFromHandle,
   type RecentFile,
 } from '../utils/recent-files'
+import { markEditBaseline } from '../utils/recent-edits'
 import type { WorkerResponse } from '../raw/raw-worker'
 
 function relativeTime(ts: number): string {
@@ -69,6 +70,7 @@ export function RecentTab() {
         }).catch((err) => { worker.terminate(); reject(err) })
       })
       restoreImage(result.data, result.width, result.height, recent)
+      markEditBaseline(recent.fileSize)
 
       // Bump openedAt and switch to editing
       await saveRecentFile({ ...recent, openedAt: Date.now() })
@@ -82,8 +84,8 @@ export function RecentTab() {
     }
   }
 
-  const handleDelete = async (fileName: string) => {
-    await deleteRecentFile(fileName)
+  const handleDelete = async (recent: RecentFile) => {
+    await deleteRecentFile(recent.fileName, recent.fileSize)
     await refresh()
   }
 
@@ -101,7 +103,7 @@ export function RecentTab() {
   return (
     <div className="recent-list">
       {files.map((f) => (
-        <div key={f.fileName} className="recent-item">
+        <div key={`${f.fileName} [${f.fileSize}]`} className="recent-item">
           <div className="recent-item-info">
             <span className="recent-item-name" title={f.fileName}>{f.fileName}</span>
             <span className="recent-item-time">{relativeTime(f.openedAt)}</span>
@@ -116,7 +118,7 @@ export function RecentTab() {
             </button>
             <button
               className="recent-btn recent-btn--delete"
-              onClick={() => void handleDelete(f.fileName)}
+              onClick={() => void handleDelete(f)}
               disabled={loadingId === f.fileName}
               title="Remove from recent"
             >

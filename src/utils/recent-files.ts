@@ -2,7 +2,8 @@ import type { GlobalAdjustments } from '../state/types'
 import type { Mask } from '../masks/types'
 
 export interface RecentFile {
-  fileName: string                      // IndexedDB key
+  fileName: string                      // the photo's file name
+  fileSize?: number                     // its size in bytes: with the name, tells same-named photos apart
   openedAt: number                      // ms timestamp
   handle: FileSystemFileHandle | null   // null if FSA not available or couldn't be stored
   adjustments: GlobalAdjustments
@@ -10,9 +11,74 @@ export interface RecentFile {
   rotation: number
 }
 
+type Settings = Pick<RecentFile, 'adjustments' | 'masks' | 'rotation'>
+
+// Where each photo's edits are saved:
+// - In the Mac app, every photo's edits are a small JSON file in
+//   Documents › RawRush saves (EditSaves in macos/main.swift), named after the
+//   photo and its size. Recent lists the 10 most recently opened or edited.
+// - In a browser, they stay in IndexedDB, keyed by file name, and only the 10
+//   most recent photos keep theirs.
+const MAX_RECENT = 10
 const DB_NAME = 'raw-editor-recent'
 const STORE_NAME = 'files'
-const MAX_RECENT = 10
+
+// ---- Mac app: files in Documents › RawRush saves
+
+type SavesMessage =
+  | { op: 'get' | 'delete' | 'trash'; file: string }
+  | { op: 'put'; file: string; json: string; ifAbsent?: boolean; modified?: number }
+  | { op: 'recent'; limit: number }
+
+const nativeSaves = () => window.webkit?.messageHandlers?.rawRushSaves
+
+/** The save file's name, without `.json`. */
+const saveName = (fileName: string, fileSize?: number) =>
+  fileSize === undefined ? fileName : `${fileName} [${fileSize}]`
+
+const toJson = (entry: RecentFile) => JSON.stringify({ ...entry, handle: undefined }, null, 1)
+const fromJson = (json: string): RecentFile => ({ ...JSON.parse(json), handle: null })
+
+// Edits saved before this (in IndexedDB, by file name only) move into the
+// folder once, as `<name>.json`; each is renamed to `<name> [<size>].json`
+// the first time its photo is opened again.
+let migration: Promise<void> | undefined
+function moveIndexedDbSaves(): Promise<void> {
+  migration ??= (async () => {
+    if (!(await indexedDB.databases()).some((d) => d.name === DB_NAME)) return
+    const db = await openDb()
+    const entries = await idbGetAll(db)
+    db.close()
+    for (const entry of entries) {
+      await nativeSaves()!.postMessage({
+        op: 'put', file: entry.fileName, json: toJson(entry), ifAbsent: true, modified: entry.openedAt,
+      })
+    }
+    indexedDB.deleteDatabase(DB_NAME)
+  })().catch(() => {
+    migration = undefined // try again next time, e.g. once Documents access is allowed
+  })
+  return migration
+}
+
+async function callSaves(message: SavesMessage): Promise<unknown> {
+  await moveIndexedDbSaves()
+  return nativeSaves()!.postMessage(message)
+}
+
+async function getSaved(fileName: string, fileSize?: number): Promise<RecentFile | undefined> {
+  const json = await callSaves({ op: 'get', file: saveName(fileName, fileSize) })
+  if (typeof json === 'string') return { ...fromJson(json), fileName, fileSize }
+  if (fileSize === undefined) return undefined
+  const legacy = await callSaves({ op: 'get', file: fileName })
+  if (typeof legacy !== 'string') return undefined
+  const entry = { ...fromJson(legacy), fileName, fileSize }
+  await callSaves({ op: 'put', file: saveName(fileName, fileSize), json: toJson(entry) })
+  await callSaves({ op: 'delete', file: fileName })
+  return entry
+}
+
+// ---- Browser: IndexedDB
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -52,7 +118,13 @@ function idbDelete(db: IDBDatabase, key: string): Promise<void> {
   })
 }
 
+// ---- API
+
 export async function saveRecentFile(entry: RecentFile): Promise<void> {
+  if (nativeSaves()) {
+    await callSaves({ op: 'put', file: saveName(entry.fileName, entry.fileSize), json: toJson(entry) })
+    return
+  }
   const db = await openDb()
   try {
     await idbPut(db, entry)
@@ -71,12 +143,21 @@ export async function saveRecentFile(entry: RecentFile): Promise<void> {
 }
 
 export async function getRecentFiles(): Promise<RecentFile[]> {
-  const db = await openDb()
-  const all = await idbGetAll(db)
+  let all: RecentFile[]
+  if (nativeSaves()) {
+    const list = await callSaves({ op: 'recent', limit: MAX_RECENT })
+    all = (Array.isArray(list) ? list : []).flatMap((json) => {
+      try { return [fromJson(json as string)] } catch { return [] }
+    })
+  } else {
+    all = await idbGetAll(await openDb())
+  }
   return all.sort((a, b) => b.openedAt - a.openedAt)
 }
 
-export async function getRecentFile(fileName: string): Promise<RecentFile | undefined> {
+/** The saved edits of the photo with this name (and size, when known). */
+export async function getRecentFile(fileName: string, fileSize?: number): Promise<RecentFile | undefined> {
+  if (nativeSaves()) return getSaved(fileName, fileSize)
   const db = await openDb()
   return new Promise((resolve, reject) => {
     const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(fileName)
@@ -88,18 +169,20 @@ export async function getRecentFile(fileName: string): Promise<RecentFile | unde
 /** Updates the saved settings of an existing entry; false if there is none. */
 export async function updateRecentFileSettings(
   fileName: string,
-  settings: Pick<RecentFile, 'adjustments' | 'masks' | 'rotation'>,
+  fileSize: number | undefined,
+  settings: Settings,
 ): Promise<boolean> {
-  const db = await openDb()
-  const all = await idbGetAll(db)
-  const existing = all.find((f) => f.fileName === fileName)
-  if (existing) {
-    await idbPut(db, { ...existing, ...settings })
-  }
+  const existing = await getRecentFile(fileName, fileSize)
+  if (existing) await saveRecentFile({ ...existing, ...settings })
   return !!existing
 }
 
-export async function deleteRecentFile(fileName: string): Promise<void> {
+/** Forgets a photo's saved edits (in the Mac app, its save file goes to the Trash). */
+export async function deleteRecentFile(fileName: string, fileSize?: number): Promise<void> {
+  if (nativeSaves()) {
+    await callSaves({ op: 'trash', file: saveName(fileName, fileSize) })
+    return
+  }
   const db = await openDb()
   await idbDelete(db, fileName)
 }
