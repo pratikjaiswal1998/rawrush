@@ -10,6 +10,12 @@ Notable changes to RawRush. The format follows
 
 ### Added
 
+- RawRush for iPhone and iPad, as source code (`ios/RawRush.xcodeproj`): the
+  same editor, with photos from Photos or Files opened as the originals
+  (ProRAW stays RAW, HDR photos keep HDR), "Open in RawRush" from other apps,
+  and the share sheet for Share and every export. Build it with Xcode; the
+  release download is the Mac app only. The Mac and iPhone apps share their
+  Swift photo decoder and web server (`apple/Shared/`).
 - HDR. iPhone ProRAW, and iPhone HEIC and JPEG photos with a gain map, show
   their brighter-than-white highlights on an HDR display and keep them through
   every edit. HDR is on automatically when the window is on an HDR screen; the

@@ -1,7 +1,7 @@
 import { hasNativeDecoder } from '../raw/native-decode'
 
 // The photo files RawRush opens. Keep the app's list in step with
-// PhotoFormats.extensions in macos/main.swift.
+// PhotoFormats.extensions in apple/Shared/PhotoCodec.swift.
 
 /** What a browser can decode by itself (plus DNG, which the page parses). */
 const WEB_EXTENSIONS = ['dng', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'heic', 'heif', 'webp', 'avif', 'bmp', 'gif', 'svg']

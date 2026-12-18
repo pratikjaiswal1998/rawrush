@@ -30,3 +30,9 @@ dist-ssr
 .venv/
 venv/
 .swarm/
+
+# Xcode (ios/): per-user state and local builds
+xcuserdata/
+*.xcuserstate
+ios/build/
+DerivedData/

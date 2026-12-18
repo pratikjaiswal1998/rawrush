@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
 import { photoAcceptString } from '../utils/photo-formats'
+import { canPickNatively, pickNatively } from '../utils/native-pick'
 import {
   getRecentFiles,
   saveRecentFile,
@@ -61,6 +62,9 @@ export function RecentDropdown() {
 
   const handleReload = async (recent: RecentFile) => {
     if (openSavedPhoto(recent)) { setOpen(false); return }
+    // iPhone: the photo's copy is gone (or was never kept): pick it again;
+    // its saved edits come back on open.
+    if (canPickNatively()) { setOpen(false); pickNatively(); return }
     setLoadingId(recent.fileName)
     setLoading(true)
     setOpen(false)

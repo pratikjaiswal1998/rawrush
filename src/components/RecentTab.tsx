@@ -2,11 +2,13 @@ import { useEffect, useState, useCallback } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
 import { photoAcceptString } from '../utils/photo-formats'
+import { canPickNatively, pickNatively } from '../utils/native-pick'
 import {
   getRecentFiles,
   saveRecentFile,
   deleteRecentFile,
   getFileFromHandle,
+  openSavedPhoto,
   type RecentFile,
 } from '../utils/recent-files'
 import { markEditBaseline } from '../utils/recent-edits'
@@ -43,6 +45,8 @@ export function RecentTab() {
   if (activeTab !== 'recent') return null
 
   const handleReload = async (recent: RecentFile) => {
+    if (openSavedPhoto(recent)) return
+    if (canPickNatively()) { pickNatively(); return }
     setLoadingId(recent.fileName)
     setLoading(true)
     try {

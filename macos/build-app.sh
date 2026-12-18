@@ -39,7 +39,7 @@ sed -e "s/__VERSION__/$MAC_VERSION/g" -e "s/__BUILD__/$MAC_BUILD/g" "$HERE/Info.
 echo "==> Compiling Swift wrapper (arm64)"
 swiftc -O -target arm64-apple-macos14.0 \
   -framework AppKit -framework WebKit -framework UniformTypeIdentifiers \
-  "$HERE/main.swift" -o "$APP/Contents/MacOS/RawRush"
+  "$HERE/main.swift" "$ROOT"/apple/Shared/*.swift -o "$APP/Contents/MacOS/RawRush"
 
 echo "==> Icon"
 ICONSET="$OUT/AppIcon.iconset"
