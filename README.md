@@ -30,6 +30,13 @@ again (arrow keys, Finder or the Open button), so you can flip away and pick up
 where you left off. Edits are saved as one small file per photo in
 **Documents › RawRush saves**, so they're easy to find and back up.
 
+### Copy a look, or save it as a preset
+
+Right-click (or two-finger click) a photo for Copy Settings and Paste
+Settings: copy one photo's look and paste it onto the next, or press ⌘C and
+⌘V. Save Settings as Preset… keeps a look under a name for any photo later;
+presets are small files in **Documents › RawRush presets**.
+
 ### Save it your way, photo or video
 
 Pick JPEG, PNG or WebP with one click and a quality slider, or save the photo as

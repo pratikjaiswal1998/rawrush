@@ -6,6 +6,18 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Copy and paste settings. Right-click (or two-finger click) a photo and
+  choose Copy Settings, then right-click another photo and choose Paste
+  Settings to give it the same look, Local Looks included (its rotation
+  stays). ⌘C and ⌘V do the same, Undo takes a paste back, and the copied
+  settings stay copied while you browse and after you quit. Right-click a
+  photo in Recent to copy its settings or paste into it without opening it.
+- Presets. Save Settings as Preset… keeps a look under a name, and the
+  Presets submenu applies it to any photo. Each preset is a small file in
+  Documents › RawRush presets, so you can back them up or share them.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
