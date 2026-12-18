@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
+import { useModeStore } from '../state/mode-store'
 import type { MaskShape } from '../masks/types'
 
 interface Props {
@@ -45,6 +46,7 @@ export function MaskOverlay({ containerRef }: Props) {
   const panY = useEditorStore((s) => s.panY)
   const rotation = useEditorStore((s) => s.rotation)
   const activeTab = useEditorStore((s) => s.activeTab)
+  const viewer = useModeStore((s) => s.mode === 'viewer')
   const updateMaskShape = useEditorStore((s) => s.updateMaskShape)
   const pushHistory = useEditorStore((s) => s.pushHistory)
 
@@ -64,7 +66,7 @@ export function MaskOverlay({ containerRef }: Props) {
     return () => ro.disconnect()
   }, [containerRef])
 
-  if (activeTab !== 'masks' || !activeMaskId || !imageWidth) return null
+  if (viewer || activeTab !== 'masks' || !activeMaskId || !imageWidth) return null
 
   const activeMask = masks.find((m) => m.id === activeMaskId)
   if (!activeMask) return null

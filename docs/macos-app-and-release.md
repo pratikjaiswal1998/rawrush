@@ -55,9 +55,9 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
 | Direction | Name | Purpose |
 | --- | --- | --- |
 | web → Swift | `webkit.messageHandlers.rawEditorBrowse.postMessage(±1)` | Arrow keys step through the folder. Registered through `ScriptMessageRelay`, which avoids a retain cycle |
-| Swift → web | `window.__rawEditorOpenURL(src, name, browse)` | Open a served file. Swift polls up to 5 s for it to exist |
+| Swift → web | `window.__rawEditorOpenURL(src, name, browse, viewer)` | Open a served file; `viewer` (from Finder or the Dock) switches to the photo viewer. Swift polls up to 5 s for it to exist |
 | Swift → web | `window.__rawEditorZoom('in'\|'out'\|'fit')` | View menu zoom |
-| Swift → web | `window.__rawRushApp = {decode, hdrExport, share}` | Set before the page loads: the app decodes photos; it can write HDR JPEGs (macOS 15+); it has the share menu |
+| Swift → web | `window.__rawRushApp = {decode, hdrExport, share, startInViewer}` | Set before the page loads: the app decodes photos; it can write HDR JPEGs (macOS 15+); it has the share menu; it was launched to open photos from Finder, so start in the photo viewer |
 | Swift → web | `window.__rawRushScreenInfo = {headroom}` and a `rawrush-screen` event | The window's screen's potential EDR headroom (1 = SDR), at load and when the window changes screens or display settings change |
 | Types | `src/vite-env.d.ts` | Declares them all |
 
@@ -67,7 +67,7 @@ turns them into zoom.
 ### Test hooks (command-line flags)
 
 For scripted checks of the built app, not user features:
-`--open <file>`, `--press right@4,left@6.5` (arrow keys at times),
+`--open <file>` (as from Finder, so in the photo viewer), `--press right@4,left@6.5` (arrow keys at times),
 `--pick <file|CANCEL> [--pick-delay s]` (answers the file picker without a
 panel), `--snapshot <out.png> [--snapshot-delay s]` (window image plus a JSON
 status file, then quit), `--eval <js> [--eval-delay s]` (runs JS in the page;

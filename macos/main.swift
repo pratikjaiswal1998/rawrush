@@ -559,13 +559,13 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     let schemeHandler: BundleSchemeHandler
     let browser = FolderBrowser()
     private var pageLoaded = false
-    private var pendingLoads: [(url: URL, browse: Bool)] = []
+    private var pendingLoads: [(url: URL, browse: Bool, viewer: Bool)] = []
     private var reportedFolders: Set<String> = []
     private var reportedSaveError = false
     /// While the page shows a message (JS alert): handles an arrow key.
     private var alertArrowKey: ((NSEvent) -> Bool)?
 
-    init(distRoot: URL) {
+    init(distRoot: URL, startInViewer: Bool = false) {
         schemeHandler = BundleSchemeHandler(root: distRoot)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(schemeHandler, forURLScheme: appScheme)
@@ -613,7 +613,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         // far above SDR white the window's screen can show (src/state/hdr-store.ts).
         let headroom = (window.screen ?? NSScreen.main)?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
         webView.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
+            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, startInViewer: \(startInViewer)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
                 + (CommandLine.arguments.contains("--snapshot") ? " window.__rawRushTest = true;" : ""),
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
@@ -654,11 +654,12 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         webView.evaluateJavaScript("window.__rawEditorZoom && window.__rawEditorZoom('\(action)')", completionHandler: nil)
     }
 
-    // Open a file from Finder / File ▸ Open…; the arrow keys then step
-    // through its folder.
-    func open(_ url: URL) {
+    // Open a file from Finder / File ▸ Open… / Recent; the arrow keys then
+    // step through its folder. `viewer`: show it in the photo viewer (opened
+    // from Finder or the Dock); otherwise the page keeps its mode.
+    func open(_ url: URL, viewer: Bool = false) {
         browser.setCurrent(url)
-        load(url, browse: false)
+        load(url, browse: false, viewer: viewer)
     }
 
     // Arrow keys: the previous/next photo in the current photo's folder.
@@ -675,16 +676,16 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
 
     // Serve the file through the scheme handler and let the page fetch it
     // into a File, then run the normal open pipeline.
-    private func load(_ url: URL, browse: Bool) {
+    private func load(_ url: URL, browse: Bool, viewer: Bool = false) {
         saves?.notePhoto(url)
-        guard pageLoaded else { pendingLoads.append((url, browse)); return }
+        guard pageLoaded else { pendingLoads.append((url, browse, viewer)); return }
         let token = schemeHandler.registerExternal(url)
         let args = String(data: try! JSONSerialization.data(withJSONObject: ["/__external/\(token)", url.lastPathComponent]), encoding: .utf8)!
         let js = """
         (async () => {
           const [src, name] = \(args);
           for (let i = 0; i < 100 && !window.__rawEditorOpenURL; i++) await new Promise(r => setTimeout(r, 50));
-          await window.__rawEditorOpenURL(src, name, \(browse));
+          await window.__rawEditorOpenURL(src, name, \(browse), \(viewer));
         })()
         """
         webView.evaluateJavaScript(js, completionHandler: nil)
@@ -807,7 +808,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         reportScreen(force: true)
         let queued = pendingLoads
         pendingLoads.removeAll()
-        queued.forEach { load($0.url, browse: $0.browse) }
+        queued.forEach { load($0.url, browse: $0.browse, viewer: $0.viewer) }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -960,14 +961,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let dist = Bundle.main.resourceURL?.appendingPathComponent("web") else { fatalError("missing web resources") }
         ShareFiles.clear()
-        controller = EditorWindowController(distRoot: dist)
-        controller?.showWindow(nil)
-        launchOpens.forEach { controller?.open($0) }
-        launchOpens.removeAll()
-        // Test hook: `RawRush --open <file>`
+        // Launched to open photos from Finder: the page starts in the photo
+        // viewer, so the editor never flashes up first.
         let args = CommandLine.arguments
+        controller = EditorWindowController(distRoot: dist, startInViewer: !launchOpens.isEmpty || args.contains("--open"))
+        controller?.showWindow(nil)
+        launchOpens.forEach { controller?.open($0, viewer: true) }
+        launchOpens.removeAll()
+        // Test hook: `RawRush --open <file>` opens it as Finder would.
         if let i = args.firstIndex(of: "--open"), i + 1 < args.count {
-            controller?.open(URL(fileURLWithPath: args[i + 1]))
+            controller?.open(URL(fileURLWithPath: args[i + 1]), viewer: true)
         }
         // Test hook: `--press right@4,left@6.5` types arrow keys at those
         // times (seconds after launch).
@@ -1048,7 +1051,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let controller { urls.forEach(controller.open) } else { launchOpens.append(contentsOf: urls) }
+        // From Finder or the Dock: the photo viewer.
+        if let controller { urls.forEach { controller.open($0, viewer: true) } } else { launchOpens.append(contentsOf: urls) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

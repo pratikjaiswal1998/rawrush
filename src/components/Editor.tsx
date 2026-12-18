@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useEditorStore } from '../state/editor-store'
+import { useModeStore } from '../state/mode-store'
 import { Canvas } from './Canvas'
 import { Toolbar } from './Toolbar'
 import { Histogram } from './Histogram'
@@ -28,6 +29,7 @@ export function Editor() {
   const resetAdjustments = useEditorStore((s) => s.resetAdjustments)
   const undo = useEditorStore((s) => s.undo)
   const redo = useEditorStore((s) => s.redo)
+  const viewer = useModeStore((s) => s.mode === 'viewer')
 
   // For debounced auto-save to recent files
   const adjustments = useEditorStore((s) => s.adjustments)
@@ -146,6 +148,8 @@ export function Editor() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return
+      // The photo viewer has no editing: its keys mustn't change the photo.
+      if (useModeStore.getState().mode === 'viewer') return
 
       switch (e.key.toLowerCase()) {
         case 'z':
@@ -196,7 +200,9 @@ export function Editor() {
   }, [])
 
   return (
-    <div className="editor" ref={editorRef}>
+    // The photo viewer hides the panels and histogram (App.css), keeping
+    // them mounted so the editor comes back as it was.
+    <div className={`editor${viewer ? ' editor--viewer' : ''}`} ref={editorRef}>
       <Toolbar />
 
       <div className="editor-main">

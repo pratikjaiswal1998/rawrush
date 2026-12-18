@@ -8,6 +8,7 @@ import { decodePhoto, photoShown, redecodeForHdr } from '../raw/decode-photo'
 import { hasNativeDecoder, rememberAppFile } from '../raw/native-decode'
 import { useHdrStore, wantHdr } from '../state/hdr-store'
 import { canShare, sharePhoto } from '../utils/share'
+import { useModeStore } from '../state/mode-store'
 
 // Map EXIF orientation to rotation degrees
 function exifOrientationToRotation(orientation: number): number {
@@ -69,6 +70,8 @@ export function Toolbar() {
   const hdrOn = useHdrStore(wantHdr)
   const rendererHdr = useHdrStore((s) => s.rendererHdr)
   const setHdrPref = useHdrStore((s) => s.setPref)
+  const viewer = useModeStore((s) => s.mode === 'viewer')
+  const setMode = useModeStore((s) => s.setMode)
 
   // `browse`: reached with the arrow keys. The current photo stays on screen
   // (no full-window overlay) until the next one is decoded, a photo that was
@@ -162,14 +165,17 @@ export function Toolbar() {
   }), [])
 
   // Native Mac wrapper hook: opens a file the app serves at `url` — one
-  // opened from Finder ("Open With", the Dock icon, File ▸ Open…) or, with
-  // `browse`, the next/previous photo in its folder (arrow keys).
+  // opened from Finder ("Open With", the Dock icon; `viewer`), File ▸ Open…
+  // or Recent, or, with `browse`, the next/previous photo in its folder
+  // (arrow keys).
   // Absent in normal browsers — nothing calls it there.
   const loadFileRef = useRef(loadFile)
   loadFileRef.current = loadFile
   useEffect(() => {
-    window.__rawEditorOpenURL = (url, name, browse) =>
-      enqueueLoad(async () => {
+    window.__rawEditorOpenURL = (url, name, browse, viewer) => {
+      // Opened from Finder: show it in the photo viewer.
+      if (viewer) useModeStore.getState().setMode('viewer')
+      return enqueueLoad(async () => {
         const res = await fetch(url)
         if (!res.ok) throw new Error(`couldn't read ${name}`)
         const file = new File([await res.blob()], name)
@@ -178,6 +184,7 @@ export function Toolbar() {
       }).catch((e) => {
         alert(`Failed to load image: ${e instanceof Error ? e.message : e}`)
       })
+    }
     return () => { delete window.__rawEditorOpenURL }
   }, [])
 
@@ -198,6 +205,9 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-right">
+        {/* Editing tools: the editor only. HDR, View/Edit and Share come last,
+            so they stay in place when you switch between viewer and editor. */}
+        {!viewer && <>
         <button
           className="toolbar-btn"
           onClick={undo}
@@ -223,6 +233,12 @@ export function Toolbar() {
             <path d="M21 2v6h-6" /><path d="M21 8A9 9 0 0 0 6.67 5.27L3 9" /><path d="M3 22v-6h6" /><path d="M3 16a9 9 0 0 0 14.33 2.73L21 15" />
           </svg>
         </button>
+        <button className="toolbar-btn" onClick={toggleHistogram} title="Toggle histogram">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <rect x="3" y="12" width="4" height="8" /><rect x="10" y="6" width="4" height="14" /><rect x="17" y="2" width="4" height="18" />
+          </svg>
+        </button>
+        </>}
         {/* HDR needs the Mac app's decoder; a browser only gets SDR photos. */}
         {hasNativeDecoder() && <button
           className={`toolbar-btn toolbar-hdr${hdrOn ? ' toolbar-hdr--on' : ''}`}
@@ -237,11 +253,24 @@ export function Toolbar() {
         >
           HDR
         </button>}
-        <button className="toolbar-btn" onClick={toggleHistogram} title="Toggle histogram">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="3" y="12" width="4" height="8" /><rect x="10" y="6" width="4" height="14" /><rect x="17" y="2" width="4" height="18" />
-          </svg>
-        </button>
+        <div className="toolbar-mode" role="group" aria-label="Mode">
+          <button
+            className={`toolbar-mode-btn${viewer ? ' toolbar-mode-btn--on' : ''}`}
+            onClick={() => setMode('viewer')}
+            aria-pressed={viewer}
+            title="View: the photo fills the window"
+          >
+            View
+          </button>
+          <button
+            className={`toolbar-mode-btn${viewer ? '' : ' toolbar-mode-btn--on'}`}
+            onClick={() => setMode('editor')}
+            aria-pressed={!viewer}
+            title="Edit: show the editing tools"
+          >
+            Edit
+          </button>
+        </div>
         {/* The macOS share menu, like Share in Photos or Preview (Mac app only). */}
         {canShare() && <button
           className="toolbar-btn toolbar-share"

@@ -7,7 +7,8 @@ All of them end up in `loadFile` (`Toolbar.tsx`):
 | Trigger | Route |
 | --- | --- |
 | Open button | `showOpenFilePicker` if present, else a hidden `<input type=file>` (`triggerFileInput`). In the Mac app, WKWebView answers with an `NSOpenPanel` (`runOpenPanelWith`) |
-| File ▸ Open… (⌘O), Finder "Open With", Dock drop, launch args | Swift `open(url)` → `__rawEditorOpenURL` |
+| Finder (double-click, "Open With"), Dock drop, launch args | Swift `open(url, viewer: true)` → `__rawEditorOpenURL(…, viewer=true)`: the page switches to the photo viewer first |
+| File ▸ Open… (⌘O) | Swift `open(url)` → `__rawEditorOpenURL`, mode unchanged |
 | Arrow keys | Web posts ±1 → Swift `browse` → `__rawEditorOpenURL(…, browse=true)` |
 | Recent list | Mac app, save with a `path`: `openSavedPhoto` → Swift `open {path}` → `open(url)`, as from Finder; if the photo isn't there, an `NSOpenPanel` asks where it is now. Otherwise `RecentTab` / `RecentDropdown` ask for the file again, re-decode it, call `restoreImage` with the saved entry, then `markEditBaseline(fileSize)` |
 
@@ -22,7 +23,7 @@ over the custom scheme. `registerExternal(url)` stores the path under a random
 token and returns `/__external/<token>`; Swift then runs JS:
 
 ```js
-await window.__rawEditorOpenURL('/__external/<token>', 'photo.dng', browse)
+await window.__rawEditorOpenURL('/__external/<token>', 'photo.dng', browse, viewer)
 ```
 
 `Toolbar` fetches that URL into a `File`, notes the token for it
@@ -100,6 +101,22 @@ Documents access was denied), an alert explains Files & Folders access, once
 per launch. Info.plist carries `NSDocumentsFolderUsageDescription`; because
 the app is ad-hoc signed, macOS may ask for Documents access again after a
 rebuild.
+
+### Photo viewer and editor
+
+`src/state/mode-store.ts` holds the mode: `viewer` (the photo fills the window)
+or `editor`. In the viewer, `Editor` adds `editor--viewer`, which hides the
+sidebar, the bottom sheet and the histogram (still mounted, so the editor
+comes back as it was); `MaskOverlay` draws no handles; the toolbar drops
+Undo, Redo, Rotate and Histogram; and the editing keys (Z, X, R, 1–6) do
+nothing. The arrow keys browse in both modes.
+
+Photos opened from Finder or the Dock switch to the viewer (`viewer` above).
+When the app is launched to open photos, `__rawRushApp.startInViewer` starts
+the page in the viewer, so the editor doesn't flash up first. Everything else
+(Open, ⌘O, Recent, the arrow keys, drag and drop) keeps the current mode. The
+toolbar's View/Edit switch sits between HDR and Share; those three come last
+in both modes, so they stay in place when you switch.
 
 ### Saving, restoring and Recent
 

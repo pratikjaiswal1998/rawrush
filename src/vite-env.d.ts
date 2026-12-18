@@ -19,7 +19,7 @@ interface Window {
 // Set by the Toolbar; called by the native macOS wrapper to open a file it
 // serves at `url` (from Finder, or the next/previous photo with `browse`).
 interface Window {
-  __rawEditorOpenURL?: (url: string, name: string, browse: boolean) => Promise<void>
+  __rawEditorOpenURL?: (url: string, name: string, browse: boolean, viewer?: boolean) => Promise<void>
 }
 
 // Only inside the native macOS wrapper: arrow keys ask it for the previous
@@ -43,7 +43,7 @@ interface Window {
 // the page (native-decode.ts), and how far above SDR white the window's
 // screen can show (1 = SDR only), updated with a 'rawrush-screen' event.
 interface Window {
-  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean }
+  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean; startInViewer?: boolean }
   __rawRushScreenInfo?: { headroom: number }
   __rawRushGpuError?: string
   // Test runs (--snapshot) only: the editor state for --eval scripts (main.tsx).

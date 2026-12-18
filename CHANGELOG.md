@@ -20,6 +20,12 @@ Notable changes to RawRush. The format follows
   a gain map for Photos and other HDR-aware apps (macOS 15 or later).
 - When a photo won't open while you browse, an arrow key closes the error
   message and moves on to the next photo in that direction.
+- A photo viewer. A photo you open from Finder (double-click, Open With or the
+  Dock) fills the window, like a photo viewer, with only the HDR switch, a
+  View/Edit switch and Share at the top; Edit brings out the editing tools.
+  The View/Edit switch, next to HDR, flips between the two at any time, and
+  the arrow keys browse the folder in either. Editing keys do nothing in the
+  viewer.
 - Recent opens a photo straight from where it is on your Mac, with its edits.
   If the photo was moved, RawRush asks where it is now. (Before, it asked you
   to find the file every time.)
