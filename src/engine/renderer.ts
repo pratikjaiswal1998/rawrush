@@ -13,7 +13,17 @@ export interface HdrOptions {
 
 export const SDR: HdrOptions = { hdr: false, display: false, headroom: 1 }
 
-export interface HistogramData { r: Uint32Array; g: Uint32Array; b: Uint32Array }
+/**
+ * Counts per bin for R, G and B. SDR: 256 bins, 0 to SDR white (sRGB-encoded,
+ * like the picture). HDR (`hdrStops` > 0): the same 256 SDR bins, then
+ * HDR_BINS_PER_STOP bins for each stop above SDR white, up to `hdrStops`.
+ */
+export interface HistogramData { r: Uint32Array; g: Uint32Array; b: Uint32Array; hdrStops?: number }
+
+/** Width of one stop above SDR white in an HDR histogram, in bins. */
+export const HDR_BINS_PER_STOP = 64
+/** The most stops above SDR white an HDR histogram shows (16× white). */
+const MAX_HDR_STOPS = 4
 
 /** Linear extended-sRGB RGBA half floats, rows top to bottom (HDR export). */
 export interface HdrRender { data: Uint16Array; width: number; height: number }
@@ -71,4 +81,54 @@ export function histogramOf(pixels: Uint8Array | Uint8ClampedArray, pixelCount: 
     b[pixels[i + 2]]++
   }
   return { r, g, b }
+}
+
+let halfToFloat: Float32Array | null = null
+/** Every half float's value, by its bits (built once, 256 KB). */
+function halfLut(): Float32Array {
+  if (halfToFloat) return halfToFloat
+  const lut = new Float32Array(65536)
+  for (let h = 0; h < 65536; h++) {
+    const sign = h & 0x8000 ? -1 : 1
+    const exp = (h >> 10) & 0x1f
+    const frac = h & 0x3ff
+    lut[h] = exp === 0 ? sign * 2 ** -14 * (frac / 1024)
+      : exp === 31 ? (frac ? NaN : sign * Infinity)
+        : sign * 2 ** (exp - 15) * (1 + frac / 1024)
+  }
+  return (halfToFloat = lut)
+}
+
+/** sRGB encoding of a linear value in [0, 1]. */
+const srgb = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
+
+/**
+ * Bins sampled linear RGBA half floats (an HDR render, nothing clamped): up
+ * to SDR white like histogramOf, then by stops above it, as many as the
+ * brightest sample reaches (1 to 4).
+ */
+export function histogramOfHdr(pixels: Uint16Array, pixelCount: number): HistogramData {
+  const lut = halfLut()
+  const step = Math.max(1, Math.floor(pixelCount / (512 * 512))) * 4
+  let peak = 1
+  for (let i = 0; i < pixelCount * 4; i += step) {
+    const m = Math.max(lut[pixels[i]], lut[pixels[i + 1]], lut[pixels[i + 2]])
+    if (m > peak) peak = m
+  }
+  const hdrStops = Math.min(MAX_HDR_STOPS, Math.max(1, Math.ceil(Math.log2(peak) - 1e-3)))
+  const bins = 256 + hdrStops * HDR_BINS_PER_STOP
+  const r = new Uint32Array(bins)
+  const g = new Uint32Array(bins)
+  const b = new Uint32Array(bins)
+  const bin = (v: number) => {
+    if (!(v > 0)) return 0
+    if (v <= 1) return Math.round(srgb(v) * 255)
+    return Math.min(bins - 1, 255 + Math.ceil(Math.log2(v) * HDR_BINS_PER_STOP))
+  }
+  for (let i = 0; i < pixelCount * 4; i += step) {
+    r[bin(lut[pixels[i]])]++
+    g[bin(lut[pixels[i + 1]])]++
+    b[bin(lut[pixels[i + 2]])]++
+  }
+  return { r, g, b, hdrStops }
 }

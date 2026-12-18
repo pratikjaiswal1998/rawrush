@@ -1,6 +1,6 @@
 import type { GlobalAdjustments, ImagePixels } from '../state/types'
 import type { MaskAdjustments } from '../masks/types'
-import { histogramOf, SDR, type HdrOptions, type HdrRender, type HistogramData, type Renderer } from './renderer'
+import { histogramOf, histogramOfHdr, SDR, type HdrOptions, type HdrRender, type HistogramData, type Renderer } from './renderer'
 import shaderSource from './shaders/renderer.wgsl?raw'
 
 // Float32 pixels (the page's own decoders) → the half-float original.
@@ -304,6 +304,17 @@ export class GpuPipeline implements Renderer {
   }
 
   async readHistogramData(): Promise<HistogramData> {
+    // HDR: the edited picture's linear values, nothing clamped, so the
+    // histogram reaches past SDR white as far as the highlights go.
+    const frame = this.last
+    if (frame?.hdr.hdr && this.original) {
+      const full = this.outputSize(frame.rotation)
+      const scale = Math.min(1, 512 / Math.max(full.width, full.height))
+      const width = Math.max(1, Math.round(full.width * scale))
+      const height = Math.max(1, Math.round(full.height * scale))
+      const bytes = await this.renderToBytes(frame, { outMode: OUT_LINEAR, headroom: 1 }, width, height, HALF)
+      return histogramOfHdr(new Uint16Array(bytes.buffer as ArrayBuffer), width * height)
+    }
     const small = await this.renderSmall(512)
     return small ? histogramOf(small.bytes, small.width * small.height) : histogramOf(new Uint8Array(0), 0)
   }

@@ -24,6 +24,12 @@ Notable changes to RawRush. The format follows
   highlights above white (OpenEXR, Radiance, 16/32-bit float TIFF). With HDR
   off they are tone mapped to SDR the way macOS shows them on an SDR screen.
 
+### Changed
+
+- With HDR on, the histogram reaches past SDR white: a marked HDR area with
+  ticks at +1, +2… stops (up to +4) shows how far the highlights go. Before,
+  it stopped at SDR white, so HDR on and off looked the same.
+
 ### Fixed
 
 - A PQ or HLG photo with HDR off showed its highlights clipped instead of tone
