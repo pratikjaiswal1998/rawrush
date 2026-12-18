@@ -1,6 +1,6 @@
 # macOS app wrapper, build and release
 
-## The wrapper (`macos/main.swift`)
+## The wrapper (`macos/main.swift` + `apple/Shared/`)
 
 A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
 

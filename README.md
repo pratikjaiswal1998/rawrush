@@ -56,6 +56,13 @@ click **Open Anyway** next to RawRush.
 Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 [CHANGELOG.md](CHANGELOG.md).
 
+### iPhone and iPad
+
+RawRush also runs on iPhone and iPad (iOS 18 or later): the same editor, with
+photos opened from Photos (ProRAW stays RAW, HDR stays HDR) or Files, and the
+share sheet to save or send. Build it from `ios/RawRush.xcodeproj` in Xcode;
+see [docs/ios-app.md](docs/ios-app.md).
+
 ## Everything else
 
 - Open files from the Open button, File › Open… (⌘O) or "Open With" in Finder
@@ -110,6 +117,9 @@ npm ci
 ./macos/build-app.sh --install   # builds dist/, the app bundle and icon, installs to /Applications
 ./macos/build-app.sh --dmg       # also packages macos/build/RawRush-<version>.dmg for a release
 ```
+
+For the iPhone app, open `ios/RawRush.xcodeproj` in Xcode and press Run (it
+builds the web editor itself). Swift shared by both apps is in `apple/Shared/`.
 
 The app's version (`MAC_VERSION`, `MAC_BUILD`) lives in `macos/build-app.sh`.
 Releases are tagged `vX.Y.Z`.

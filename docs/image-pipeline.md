@@ -8,7 +8,7 @@ height, orientation, hdrAvailable, hdr, peak}`, where `data` is linear-light
 RGBA (`ImagePixels`: half floats in a `Uint16Array` from the Mac app, a
 `Float32Array` from the page's own decoders).
 
-### In the Mac app: macOS decodes (`PhotoCodec` in `macos/main.swift`)
+### In the Mac app: macOS decodes (`PhotoCodec` in `apple/Shared/PhotoCodec.swift`, also used by the iPhone app)
 
 `decodeNatively` (`src/raw/native-decode.ts`) POSTs to `/__decode` and gets
 RGBA half floats in linear extended sRGB: 1.0 is SDR white, HDR highlights go
@@ -23,7 +23,7 @@ served from disk (Finder, Open, arrow keys) is decoded from disk by its token
 
 The type comes from the file's bytes (`CGImageSourceGetType`), so a misnamed
 file still opens; the name is the fallback and the RAW hint. The list of
-extensions the app offers is `PhotoFormats` in `main.swift` and
+extensions the app offers is `PhotoFormats` in `apple/Shared/PhotoCodec.swift` and
 `src/utils/photo-formats.ts` (a browser offers only what it can decode).
 
 Photos are scaled to at most 4032 × 3024 pixels (12 MP), so a 48 MP ProRAW

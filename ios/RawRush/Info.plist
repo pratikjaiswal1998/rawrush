@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Merged with the keys Xcode generates (INFOPLIST_KEY_* build settings). -->
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key><false/>
+  </dict>
+  <!-- "Open in RawRush" from Files, the share sheet and AirDrop. -->
+  <key>LSSupportsOpeningDocumentsInPlace</key><false/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Image</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.adobe.raw-image</string>
+        <string>public.camera-raw-image</string>
+        <string>public.jpeg</string>
+        <string>public.png</string>
+        <string>public.tiff</string>
+        <string>public.heic</string>
+        <string>public.heif</string>
+        <string>org.webmproject.webp</string>
+        <string>public.avif</string>
+        <string>public.jpeg-xl</string>
+        <string>com.ilm.openexr-image</string>
+        <string>public.radiance</string>
+        <string>com.adobe.photoshop-image</string>
+        <string>public.jpeg-2000</string>
+        <string>com.microsoft.bmp</string>
+        <string>com.compuserve.gif</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

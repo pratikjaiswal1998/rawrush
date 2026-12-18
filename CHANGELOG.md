@@ -8,6 +8,12 @@ Notable changes to RawRush. The format follows
 
 ### Added
 
+- RawRush for iPhone and iPad (`ios/RawRush.xcodeproj`): the same editor, with
+  photos from Photos or Files opened as the originals (ProRAW stays RAW, HDR
+  photos keep HDR), "Open in RawRush" from other apps, and the share sheet for
+  Share and every export. The Mac and iPhone apps share their Swift photo
+  decoder and web server (`apple/Shared/`).
+
 - More photo formats: every camera RAW macOS supports (Canon CR2/CR3, Nikon
   NEF, Sony ARW, Fujifilm RAF, Olympus ORF, Panasonic RW2, Pentax, Leica,
   Hasselblad, Phase One and more), JPEG XL, OpenEXR, Radiance HDR, Photoshop

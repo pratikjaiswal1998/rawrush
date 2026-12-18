@@ -15,6 +15,7 @@ describe how it works. They were written against `main` at commit `2cd070d`
 | [browsing-and-saved-edits.md](browsing-and-saved-edits.md) | Opening files, arrow-key folder browsing, per-photo saved edits |
 | [export.md](export.md) | Image export (including HDR JPEG with a gain map) and video export |
 | [macos-app-and-release.md](macos-app-and-release.md) | The Swift wrapper, `build-app.sh`, DMG, draft releases |
+| [ios-app.md](ios-app.md) | The iPhone/iPad app: Xcode project, shared Swift code, how it differs |
 
 ## Things in flux
 

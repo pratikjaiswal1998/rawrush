@@ -9,6 +9,7 @@ import { hasNativeDecoder, rememberAppFile } from '../raw/native-decode'
 import { useHdrStore, wantHdr } from '../state/hdr-store'
 import { canShare, sharePhoto } from '../utils/share'
 import { photoAcceptString, photoPickerTypes } from '../utils/photo-formats'
+import { canPickNatively, pickNatively } from '../utils/native-pick'
 
 // Map EXIF orientation to rotation degrees
 function exifOrientationToRotation(orientation: number): number {
@@ -125,6 +126,7 @@ export function Toolbar() {
   }
 
   const handleOpen = async () => {
+    if (canPickNatively()) { pickNatively(); return }
     try {
       let file: File
       let handle: FileSystemFileHandle | null = null

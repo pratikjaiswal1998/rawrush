@@ -34,6 +34,8 @@ worker files. All processing is local; nothing is uploaded.
 | `src/masks/` | Local Looks types, rasterizer (`shapes.ts`), `mask-worker.ts` |
 | `src/utils/` | `file-io` (file input, encode, download), `video-export`, `share` (the Mac share menu), `recent-files` (saved edits: files via the Mac app, IndexedDB in a browser), `recent-edits` |
 | `macos/` | `main.swift` wrapper, `Info.plist`, `make-icon.swift`, `build-app.sh` |
+| `apple/Shared/` | Swift shared by the Mac and iPhone apps: `WebAppServer.swift` (scheme handler), `PhotoCodec.swift` (decode/encode, formats, share files) |
+| `ios/` | The iPhone/iPad app: `RawRush.xcodeproj` and `RawRush/` (see [ios-app.md](ios-app.md)) |
 
 ## State
 
@@ -75,8 +77,8 @@ casually:
 
 | Name | Where | Why it matters |
 | --- | --- | --- |
-| `base: '/raw-editor/'` | `vite.config.ts`, `basePath` in `main.swift` | Must match; the scheme handler strips it |
-| `rawedit://app` | `main.swift` (`appScheme`, `appHost`) | Origin of IndexedDB / sessionStorage data |
+| `base: '/raw-editor/'` | `vite.config.ts`, `basePath` in `apple/Shared/WebAppServer.swift` | Must match; the scheme handler strips it |
+| `rawedit://app` | `apple/Shared/WebAppServer.swift` (`appScheme`, `appHost`) | Origin of IndexedDB / sessionStorage data |
 | `raw-editor-recent`, `raw-editor-session` | IndexedDB / sessionStorage names | The IndexedDB one holds saved edits only in a browser (the Mac app moves it to `~/Documents/RawRush saves` once); renaming the sessionStorage one loses an in-progress edit on reload |
 | `rawEditorBrowse`, `__rawEditorOpenURL`, `__rawEditorZoom` | JS ↔ Swift bridge | See [macos-app-and-release.md](macos-app-and-release.md) |
 | `raw-editor-session`, `rawrush-hdr`, `rawrush-renderer` | sessionStorage / localStorage | The edit in progress; the HDR setting; a test switch that forces WebGL |

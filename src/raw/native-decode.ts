@@ -33,7 +33,7 @@ export function rememberAppFile(file: File, url: string): void {
 /**
  * Decodes a photo with macOS: every RAW it supports, iPhone ProRAW's JPEG XL
  * included, and with `hdr` the photo's HDR version where it has one. The app
- * answers linear extended-sRGB RGBA half floats (macos/main.swift, PhotoCodec).
+ * answers linear extended-sRGB RGBA half floats (apple/Shared/PhotoCodec.swift).
  */
 export async function decodeNatively(file: File, hdr: boolean): Promise<DecodedImage> {
   const query = `name=${encodeURIComponent(file.name)}&hdr=${hdr ? 1 : 0}`
