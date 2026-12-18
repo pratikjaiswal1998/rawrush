@@ -65,13 +65,6 @@ click **Open Anyway** next to RawRush.
 Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 [CHANGELOG.md](CHANGELOG.md).
 
-### iPhone and iPad
-
-RawRush also runs on iPhone and iPad (iOS 18 or later): the same editor, with
-photos opened from Photos (ProRAW stays RAW, HDR stays HDR) or Files, and the
-share sheet to save or send. Build it from `ios/RawRush.xcodeproj` in Xcode;
-see [docs/ios-app.md](docs/ios-app.md).
-
 ## Everything else
 
 - Open files from the Open button, File › Open… (⌘O) or "Open With" in Finder
@@ -105,6 +98,14 @@ see [docs/ios-app.md](docs/ios-app.md).
 - Before/after comparison (long press)
 - Export to JPEG, PNG or WebP with quality control
 - Recent files with saved edit settings
+
+## iPhone and iPad (in development)
+
+An iPhone and iPad version (iOS 18 or later) is in development, in the same
+repo so it stays in step with the Mac app: the same editor, with photos opened
+from Photos (ProRAW stays RAW, HDR stays HDR) or Files, and the share sheet to
+save or send. There's no download for it yet; build it from
+`ios/RawRush.xcodeproj` in Xcode. See [docs/ios-app.md](docs/ios-app.md).
 
 ## Privacy
 
