@@ -6,6 +6,8 @@ import { useEditorStore } from '../state/editor-store'
 import { screenShowsHdr, useHdrStore } from '../state/hdr-store'
 import { hasNativeDecoder } from '../raw/native-decode'
 import { MaskOverlay } from './MaskOverlay'
+import { createPortal } from 'react-dom'
+import { SettingsMenu, type SettingsMenuState } from './SettingsMenu'
 import type { MaskAdjustments, MaskShape } from '../masks/types'
 
 let pipeline: Renderer | null = null
@@ -74,6 +76,9 @@ export function Canvas() {
   // Bumped when a renderer is ready (it starts asynchronously), so the image
   // and masks are uploaded to it.
   const [rendererReady, setRendererReady] = useState(0)
+  // Right-click (two-finger click) menu: copy/paste settings, presets.
+  const [menu, setMenu] = useState<SettingsMenuState | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
 
   // Start the renderer: WebGPU where available (HDR), else WebGL. If the GPU
   // device is lost, a new one takes over the same canvas.
@@ -404,7 +409,9 @@ export function Canvas() {
 
     let pressTimer: ReturnType<typeof setTimeout>
 
-    const handleDown = () => {
+    // Left button only: a right-click or Control-click opens the settings menu.
+    const handleDown = (e: MouseEvent) => {
+      if (e.button !== 0 || e.ctrlKey) return
       pressTimer = setTimeout(() => {
         useEditorStore.getState().setShowBeforeAfter(true)
       }, 300)
@@ -439,6 +446,10 @@ export function Canvas() {
         background: 'var(--bg-canvas)',
         touchAction: 'none',
         position: 'relative',
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        if (originalImage) setMenu({ x: e.clientX, y: e.clientY, target: { kind: 'photo' } })
       }}
     >
       <canvas
@@ -476,6 +487,7 @@ export function Canvas() {
       {originalImage && hasNativeDecoder() && (
         <HdrBadge decoded={hdrDecoded} available={hdrAvailable} peak={hdrPeak} screenHdr={screenHdr} rendererHdr={rendererHdr} />
       )}
+      {menu && createPortal(<SettingsMenu menu={menu} onClose={closeMenu} />, document.body)}
     </div>
   )
 }

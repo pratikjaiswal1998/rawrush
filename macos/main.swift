@@ -441,6 +441,15 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RawRush saves", isDirectory: true)
     }()
+    /// Saved settings presets (presets.ts), one `<name>.json` each, next to the
+    /// saves: Documents › RawRush presets (with `--saves-dir`, its Presets folder).
+    static let presetsFolder: URL = {
+        if CommandLine.arguments.contains("--saves-dir") {
+            return folder.appendingPathComponent("Presets", isDirectory: true)
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RawRush presets", isDirectory: true)
+    }()
     private let queue = DispatchQueue(label: "RawRush.EditSaves")
     private let onWriteError: (Error) -> Void
     /// Recent asked to open a photo: its URL, and whether it's still there.
@@ -489,12 +498,12 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     /// `<folder>/<file>.json`, with the name made safe for a file name.
-    private func fileURL(_ body: [String: Any]) throws -> URL {
+    private func fileURL(_ body: [String: Any], in folder: URL = EditSaves.folder) throws -> URL {
         guard var name = body["file"] as? String, !name.isEmpty else { throw CocoaError(.fileNoSuchFile) }
         name = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
         while name.hasPrefix(".") { name.removeFirst() }
         while name.utf8.count > 240 { name.removeLast() }
-        return Self.folder.appendingPathComponent(name + ".json")
+        return folder.appendingPathComponent(name + ".json")
     }
 
     private func handle(_ op: String, _ body: [String: Any]) throws -> Any {
@@ -537,6 +546,34 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             }
             return dated.sorted { $0.1 > $1.1 }.prefix(limit)
                 .compactMap { try? String(contentsOf: $0.0, encoding: .utf8) }
+        case "presetList":
+            // Every preset's JSON; the page sorts them and reads their names.
+            guard let urls = try? fm.contentsOfDirectory(at: Self.presetsFolder, includingPropertiesForKeys: nil,
+                                                         options: [.skipsHiddenFiles]) else { return [String]() }
+            return urls.filter { $0.pathExtension.lowercased() == "json" }.compactMap { url -> String? in
+                guard let json = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+                // The file's name is the preset's name, also for files added by hand.
+                guard var object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+                else { return nil }
+                object["name"] = url.deletingPathExtension().lastPathComponent
+                guard let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+                return String(decoding: data, as: UTF8.self)
+            }
+        case "presetPut":
+            let url = try fileURL(body, in: Self.presetsFolder)
+            guard let json = body["json"] as? String else { throw CocoaError(.coderInvalidValue) }
+            try fm.createDirectory(at: Self.presetsFolder, withIntermediateDirectories: true)
+            try Data(json.utf8).write(to: url, options: .atomic)
+            return url.deletingPathExtension().lastPathComponent
+        case "presetTrash":
+            let url = try fileURL(body, in: Self.presetsFolder)
+            guard fm.fileExists(atPath: url.path) else { return false }
+            try fm.trashItem(at: url, resultingItemURL: nil)
+            return true
+        case "presetReveal":
+            try fm.createDirectory(at: Self.presetsFolder, withIntermediateDirectories: true)
+            DispatchQueue.main.async { NSWorkspace.shared.open(Self.presetsFolder) }
+            return true
         default:
             throw CocoaError(.featureUnsupported)
         }

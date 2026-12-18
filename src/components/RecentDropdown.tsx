@@ -11,6 +11,8 @@ import {
 } from '../utils/recent-files'
 import { markEditBaseline } from '../utils/recent-edits'
 import { decodePhoto, photoShown } from '../raw/decode-photo'
+import { createPortal } from 'react-dom'
+import { SettingsMenu, type SettingsMenuState } from './SettingsMenu'
 
 function relativeTime(ts: number): string {
   const mins = Math.floor((Date.now() - ts) / 60000)
@@ -32,6 +34,9 @@ export function RecentDropdown() {
   const [files, setFiles] = useState<RecentFile[]>([])
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
+  // Right-click on a photo in the list: copy its settings, or paste into it.
+  const [menu, setMenu] = useState<SettingsMenuState | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
 
   const refresh = useCallback(async () => {
     setFiles(await getRecentFiles())
@@ -44,7 +49,8 @@ export function RecentDropdown() {
   useEffect(() => {
     if (!open) return
     const handler = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+      const t = e.target as Element
+      if (wrapRef.current && !wrapRef.current.contains(t) && !t.closest?.('.ctx-menu')) {
         setOpen(false)
       }
     }
@@ -103,7 +109,11 @@ export function RecentDropdown() {
             <div className="recent-dd-empty">No recent files</div>
           ) : (
             files.map((f) => (
-              <div key={`${f.fileName} [${f.fileSize}]`} className="recent-dd-item">
+              <div key={`${f.fileName} [${f.fileSize}]`} className="recent-dd-item"
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setMenu({ x: e.clientX, y: e.clientY, target: { kind: 'recent', entry: f } })
+                }}>
                 <button
                   className="recent-dd-load"
                   onClick={() => void handleReload(f)}
@@ -123,6 +133,10 @@ export function RecentDropdown() {
             ))
           )}
         </div>
+      )}
+      {menu && createPortal(
+        <SettingsMenu menu={menu} onClose={closeMenu} onChanged={() => void refresh()} />,
+        document.body,
       )}
     </div>
   )

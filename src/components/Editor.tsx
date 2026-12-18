@@ -8,6 +8,7 @@ import { ColorGradingPanel } from './ColorGradingPanel'
 import { MaskPanel } from './MaskPanel'
 import { ExportDialog } from './ExportDialog'
 import { persistCurrentEdits } from '../utils/recent-edits'
+import { copyCurrentSettings, pasteSettings } from '../utils/presets'
 import type { AdjustmentTab } from '../state/types'
 
 const BROWSE_STEP: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }
@@ -173,6 +174,43 @@ export function Editor() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [undo, redo, resetAdjustments, setActiveTab])
+
+  // ⌘C / ⌘V copy the open photo's settings and paste them onto another,
+  // like the right-click menu, unless text is selected or being typed. The Mac
+  // app's Edit menu turns them into copy/paste events; a browser (or a
+  // disabled menu item) leaves them as key presses. Handle both, once.
+  useEffect(() => {
+    let last = { action: '', at: 0 }
+    const inText = (t: EventTarget | null) =>
+      t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement ||
+      (t instanceof HTMLElement && t.isContentEditable)
+    const run = (action: 'copy' | 'paste', target: EventTarget | null): boolean => {
+      if (inText(target) || !useEditorStore.getState().originalImage) return false
+      if (action === 'copy' && (window.getSelection()?.toString() ?? '') !== '') return false
+      const now = performance.now()
+      if (last.action === action && now - last.at < 400) return true
+      last = { action, at: now }
+      if (action === 'copy') copyCurrentSettings()
+      else pasteSettings()
+      return true
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
+      const key = e.key.toLowerCase()
+      if ((key === 'c' || key === 'v') && run(key === 'c' ? 'copy' : 'paste', e.target)) e.preventDefault()
+    }
+    const onClipboard = (e: ClipboardEvent) => {
+      if (run(e.type as 'copy' | 'paste', e.target)) e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    document.addEventListener('copy', onClipboard)
+    document.addEventListener('paste', onClipboard)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.removeEventListener('copy', onClipboard)
+      document.removeEventListener('paste', onClipboard)
+    }
+  }, [])
 
   // Arrow keys step to the previous/next photo in the current photo's folder.
   // Only in the Mac app: a web page can't list a folder. Left/Right always
