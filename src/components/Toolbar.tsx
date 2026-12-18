@@ -8,6 +8,7 @@ import { decodePhoto, photoShown, redecodeForHdr } from '../raw/decode-photo'
 import { hasNativeDecoder, rememberAppFile } from '../raw/native-decode'
 import { useHdrStore, wantHdr } from '../state/hdr-store'
 import { canShare, sharePhoto } from '../utils/share'
+import { photoAcceptString, photoPickerTypes } from '../utils/photo-formats'
 
 // Map EXIF orientation to rotation degrees
 function exifOrientationToRotation(orientation: number): number {
@@ -19,8 +20,6 @@ function exifOrientationToRotation(orientation: number): number {
   }
 }
 
-const ACCEPT_TYPES = [{ description: 'Image files', accept: { 'image/*': ['.dng', '.jpg', '.jpeg', '.png', '.tiff', '.tif', '.heic', '.heif', '.webp', '.avif', '.bmp', '.gif', '.svg'] as `.${string}`[] } }]
-const ACCEPT_STRING = '.dng,.DNG,.jpg,.jpeg,.png,.tiff,.tif,.heic,.heif,.webp,.avif,.bmp,.gif,.svg'
 
 // Loads run one at a time and only the newest waiting request runs. Arrow-key
 // browsing can ask for several photos a second; overlapping loads would share
@@ -132,7 +131,7 @@ export function Toolbar() {
 
       if (window.showOpenFilePicker) {
         try {
-          const [h] = await window.showOpenFilePicker({ types: ACCEPT_TYPES })
+          const [h] = await window.showOpenFilePicker({ types: photoPickerTypes() })
           handle = h
           file = await h.getFile()
         } catch (e) {
@@ -140,7 +139,7 @@ export function Toolbar() {
           throw e
         }
       } else {
-        const f = await triggerFileInput(ACCEPT_STRING)
+        const f = await triggerFileInput(photoAcceptString())
         if (!f) return
         file = f
       }

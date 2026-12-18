@@ -6,6 +6,25 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- More photo formats: every camera RAW macOS supports (Canon CR2/CR3, Nikon
+  NEF, Sony ARW, Fujifilm RAF, Olympus ORF, Panasonic RW2, Pentax, Leica,
+  Hasselblad, Phase One and more), JPEG XL, OpenEXR, Radiance HDR, Photoshop
+  PSD, JPEG 2000 and Canon/Fujifilm HIF. Open, File › Open…, "Open With" in
+  Finder and arrow-key browsing all take them.
+- HDR for more photos: gain-map AVIF and JPEG XL, PQ and HLG photos (HDR AVIF,
+  HEIC, JPEG XL, 16-bit PNG and TIFF), and floating-point photos with
+  highlights above white (OpenEXR, Radiance, 16/32-bit float TIFF). With HDR
+  off they are tone mapped to SDR the way macOS shows them on an SDR screen.
+
+### Fixed
+
+- A PQ or HLG photo with HDR off showed its highlights clipped instead of tone
+  mapped.
+- A photo with the wrong file extension opens anyway: RawRush goes by what the
+  file is.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added

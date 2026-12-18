@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
+import { photoAcceptString } from '../utils/photo-formats'
 import {
   getRecentFiles,
   saveRecentFile,
@@ -61,7 +62,7 @@ export function RecentDropdown() {
       let file: File | null = null
       if (recent.handle) file = await getFileFromHandle(recent.handle)
       if (!file) {
-        file = await triggerFileInput('.dng,.DNG,.jpg,.jpeg,.png,.tiff,.tif,.heic,.heif,.webp,.avif,.bmp,.gif,.svg')
+        file = await triggerFileInput(photoAcceptString())
         if (!file) return
       }
       const result = await decodePhoto(file)

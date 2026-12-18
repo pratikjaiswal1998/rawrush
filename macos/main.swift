@@ -238,15 +238,26 @@ enum PhotoCodec {
         .workingColorSpace: linearSRGB, .workingFormat: CIFormat.RGBAh, .cacheIntermediates: false,
     ])
 
-    /// `hdr`: the photo's HDR version where it has one (CIRAWFilter's
-    /// extended dynamic range for RAW, the gain map for HEIC/JPEG), else the
-    /// SDR one Photos shows on an SDR screen.
+    /// `hdr`: the photo's HDR version where it has one, else the SDR one
+    /// Photos shows on an SDR screen. HDR comes from: a RAW file's highlights
+    /// (CIRAWFilter's extended dynamic range: iPhone ProRAW, JPEG XL
+    /// compressed or not, and every camera RAW macOS knows); a gain map (Apple's
+    /// or ISO 21496-1, in HEIC, JPEG, AVIF or JPEG XL); a PQ or HLG photo
+    /// (HDR AVIF, HEIC, JPEG XL, PNG, TIFF); or values above white in a
+    /// floating-point photo (OpenEXR, Radiance .hdr, 16/32-bit float TIFF).
     static func decode(_ data: Data, fileName: String, hdr wantHDR: Bool) throws -> Decoded {
         guard !data.isEmpty else { throw Failure("The photo arrived empty.") }
-        let type = UTType(filenameExtension: (fileName as NSString).pathExtension)
-        if let type, type.conforms(to: .rawImage), let raw = CIRAWFilter(imageData: data, identifierHint: type.identifier) {
-            // Pixels as the sensor wrote them, like the page's DNG reader: the
-            // page applies the orientation as an editable rotation.
+        let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        // What the bytes are, so a misnamed file still opens; the name is
+        // the fallback (and the RAW hint: ImageIO sees some RAWs as TIFF).
+        let sniffed = source.flatMap { CGImageSourceGetType($0) }.flatMap { UTType($0 as String) }
+        let named = UTType(filenameExtension: (fileName as NSString).pathExtension)
+        let rawType = [named, sniffed].compactMap { $0 }.first { $0.conforms(to: .rawImage) }
+        if let rawType, let raw = CIRAWFilter(imageData: data, identifierHint: rawType.identifier) {
+            // The sensor data itself, never the embedded preview: ProRAW's
+            // linear (JPEG XL) image, a Bayer RAW demosaiced by macOS. Pixels
+            // as the sensor wrote them, like the page's DNG reader: the page
+            // applies the orientation as an editable rotation.
             let orientation = Int(raw.orientation.rawValue)
             raw.orientation = .up
             let size = raw.nativeSize
@@ -255,16 +266,54 @@ enum PhotoCodec {
             guard let image = raw.outputImage else { throw Failure("macOS can’t decode this RAW file.") }
             return try render(image, orientation: orientation, hdrAvailable: true, hdr: wantHDR)
         }
-        let hdrAvailable = hasHDR(data)
+        guard let source, CGImageSourceGetCount(source) > 0 else { throw Failure("macOS can’t read this kind of photo.") }
+        let gainMap = hasGainMap(source)
         var options: [CIImageOption: Any] = [.applyOrientationProperty: true]
-        if wantHDR && hdrAvailable { options[.expandToHDR] = true }
+        if wantHDR && gainMap { options[.expandToHDR] = true }
         guard var image = CIImage(data: data, options: options) else { throw Failure("macOS can’t decode this photo.") }
         let pixels = image.extent.width * image.extent.height
         if pixels > maxPixels {
             let scale = (maxPixels / pixels).squareRoot()
             image = image.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
         }
-        return try render(image, orientation: 1, hdrAvailable: hdrAvailable, hdr: wantHDR && hdrAvailable)
+        // PQ / HLG and floating-point photos decode with their highlights
+        // above 1 already. Other photos can't hold HDR, though a wide-gamut
+        // one (Display P3, ProPhoto) has saturated colors past 1 in sRGB.
+        let decoded = try render(image, orientation: 1, hdrAvailable: gainMap, hdr: wantHDR && gainMap)
+        guard !gainMap, decoded.peak > hdrThreshold else { return decoded }
+        let hdrTransfer = usesHDRTransfer(source)
+        guard hdrTransfer || isFloat(source) else { return decoded }
+        guard hdrTransfer || lumaPeak(of: bitmap(decoded)) > hdrThreshold else { return decoded }
+        if wantHDR {
+            return Decoded(pixels: decoded.pixels, width: decoded.width, height: decoded.height, orientation: 1,
+                           hdrAvailable: true, hdr: true, peak: decoded.peak)
+        }
+        let sdr = toneMappedToSDR(bitmap(decoded), headroom: decoded.peak)
+        return try render(sdr, orientation: 1, hdrAvailable: true, hdr: false)
+    }
+
+    /// Brighter than this (1 = SDR white) counts as HDR, above rounding.
+    static let hdrThreshold: Float = 1.004
+
+    /// Decoded pixels as a Core Image image again (cheap: no new decode).
+    private static func bitmap(_ d: Decoded) -> CIImage {
+        CIImage(bitmapData: d.pixels, bytesPerRow: d.width * 8, size: CGSize(width: d.width, height: d.height),
+                format: .RGBAh, colorSpace: linearSRGB)
+    }
+
+    /// An HDR picture brought within SDR white the way macOS shows HDR on an
+    /// SDR screen (macOS 14 clips instead).
+    private static func toneMappedToSDR(_ image: CIImage, headroom: Float) -> CIImage {
+        if #available(macOS 15, *) {
+            let toneMap = CIFilter.toneMapHeadroom()
+            toneMap.inputImage = image
+            toneMap.sourceHeadroom = headroom
+            toneMap.targetHeadroom = 1
+            if let mapped = toneMap.outputImage { return mapped }
+        }
+        return image.applyingFilter("CIColorClamp", parameters: [
+            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+        ])
     }
 
     private static func render(_ image: CIImage, orientation: Int, hdrAvailable: Bool, hdr: Bool) throws -> Decoded {
@@ -276,8 +325,12 @@ enum PhotoCodec {
             context.render(image, toBitmap: buffer.baseAddress!, rowBytes: width * 8, bounds: extent,
                            format: .RGBAh, colorSpace: linearSRGB)
         }
+        // The peak of the pixels just made, not of `image`: measuring that
+        // would decode the photo a second time.
+        let made = CIImage(bitmapData: pixels, bytesPerRow: width * 8, size: CGSize(width: width, height: height),
+                           format: .RGBAh, colorSpace: linearSRGB)
         return Decoded(pixels: pixels, width: width, height: height, orientation: orientation,
-                       hdrAvailable: hdrAvailable, hdr: hdr, peak: peak(of: image, in: extent))
+                       hdrAvailable: hdrAvailable, hdr: hdr, peak: peak(of: made, in: made.extent))
     }
 
     /// Brightest R, G or B value in the image (CIAreaMaximum, on the GPU).
@@ -289,16 +342,34 @@ enum PhotoCodec {
         return Swift.max(rgba[0], rgba[1], rgba[2])
     }
 
-    /// A gain map (Apple's or ISO 21496-1) or an HDR (PQ / HLG) color space.
-    private static func hasHDR(_ data: Data) -> Bool {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+    /// An HDR transfer function: a PQ or HLG photo.
+    private static func usesHDRTransfer(_ source: CGImageSource) -> Bool {
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil), let space = image.colorSpace else { return false }
+        return CGColorSpaceUsesITUR_2100TF(space)
+    }
+
+    /// Floating-point pixels (OpenEXR, Radiance, float TIFF), which may go
+    /// past SDR white.
+    private static func isFloat(_ source: CGImageSource) -> Bool {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        return (properties?[kCGImagePropertyIsFloat] as? Bool) == true
+    }
+
+    /// Brightest luminance in the image: unlike the brightest channel, this
+    /// stays within 1 for any SDR color, however saturated.
+    private static func lumaPeak(of image: CIImage) -> Float {
+        let y = CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0)
+        let luma = image.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": y, "inputGVector": y, "inputBVector": y,
+        ])
+        return peak(of: luma, in: image.extent)
+    }
+
+    /// A gain map, Apple's or ISO 21496-1 (HEIC, JPEG, AVIF, JPEG XL).
+    private static func hasGainMap(_ source: CGImageSource) -> Bool {
         var gainMaps = [kCGImageAuxiliaryDataTypeHDRGainMap]
         if #available(macOS 15, *) { gainMaps.append(kCGImageAuxiliaryDataTypeISOGainMap) }
-        if gainMaps.contains(where: { CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, $0) != nil }) { return true }
-        if let image = CGImageSourceCreateImageAtIndex(source, 0, nil), let space = image.colorSpace {
-            return CGColorSpaceUsesITUR_2100TF(space)
-        }
-        return false
+        return gainMaps.contains { CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, $0) != nil }
     }
 
     /// Whether this Mac can write HDR photos (gain maps need macOS 15).
@@ -342,6 +413,22 @@ enum PhotoCodec {
     }
 }
 
+// MARK: - Photo formats
+
+/// The photo files the app opens (File ▸ Open…, arrow-key browsing, the
+/// page's Open button: src/utils/photo-formats.ts keeps the same list).
+enum PhotoFormats {
+    /// Camera RAW files Core Image decodes, iPhone ProRAW (DNG) included.
+    static let raw: Set<String> = [
+        "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "raw", "rwl",
+        "pef", "srw", "3fr", "fff", "iiq", "erf", "mrw", "dcr", "kdc", "mos", "mef",
+    ]
+    static let extensions: Set<String> = raw.union([
+        "jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "hif", "avif", "jxl", "webp",
+        "exr", "hdr", "psd", "jp2", "bmp", "gif", "svg",
+    ])
+}
+
 // MARK: - Sharing
 
 /// Photos handed to the macOS share menu are files in a temporary folder,
@@ -372,8 +459,6 @@ enum ShareFiles {
 final class FolderBrowser {
     enum Outcome { case file(URL), end, unreadable(folder: URL, Error) }
 
-    /// What the web Open button accepts (ACCEPT_STRING in Toolbar.tsx).
-    static let extensions: Set<String> = ["dng", "jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "webp", "avif", "bmp", "gif", "svg"]
 
     private let queue = DispatchQueue(label: "RAWEditor.FolderBrowser")
     private var current: URL?
@@ -396,7 +481,7 @@ final class FolderBrowser {
         do {
             names = try FileManager.default
                 .contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
-                .filter { Self.extensions.contains($0.pathExtension.lowercased())
+                .filter { PhotoFormats.extensions.contains($0.pathExtension.lowercased())
                     && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
                 .map(\.lastPathComponent)
         } catch {
@@ -1056,8 +1141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func openDocument(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = ["dng", "jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "webp", "avif", "bmp", "gif"]
-            .compactMap { UTType(filenameExtension: $0) }
+        panel.allowedContentTypes = PhotoFormats.extensions.compactMap { UTType(filenameExtension: $0) }
         if panel.runModal() == .OK, let url = panel.url { controller?.open(url) }
     }
 
