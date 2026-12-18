@@ -47,13 +47,16 @@ iOS 18 or later, iPhone and iPad.
   representation when there is one, so ProRAW (and RAW+JPEG) opens as RAW and
   HEIC keeps its gain map. No photo library permission is needed. "Open in
   RawRush" from Files, AirDrop or another app's share sheet works too.
-- **Picked files** are copied to `tmp/Imports/<uuid>/` (`PhotoImports`) so the
-  HDR switch can decode them again; emptied at launch.
+- **Picked files** are copied to `Application Support/Photos/<uuid>/`
+  (`PhotoImports`) so the HDR switch can decode them again and Recent can
+  reopen them; the newest 40 are kept, older ones removed at launch.
 - **Share and export.** The Share button and every export open the iOS share
   sheet (Save Image to Photos, Save to Files, AirDrop, Messages…).
-- **Saved edits** use the page's IndexedDB fallback for now (the Mac's
-  `EditSaves` file store isn't shared yet), so Recent lists photos edited on
-  this device.
+- **Saved edits** are JSON files in the app's Documents › RawRush saves, as on
+  the Mac (`ios/RawRush/EditSaves.swift`, same `rawRushSaves` messages). Each
+  save records its photo copy relative to `PhotoImports.folder` (the app's
+  container path changes on updates), so Recent opens it with its edits; if
+  the copy is gone, Recent asks you to pick the photo again.
 - **HDR** follows the screen's `potentialEDRHeadroom`: iPhones with an XDR
   display show HDR; the simulator reports SDR. WebGPU (HDR) needs iOS 26; on
   older iOS the WebGL renderer shows SDR.

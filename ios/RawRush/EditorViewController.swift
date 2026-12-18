@@ -8,6 +8,7 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
     private var webView: WKWebView!
     private var schemeHandler: BundleSchemeHandler!
     private var picker: PhotoPicker?
+    private var saves: EditSaves?
     private var pageLoaded = false
     private var pendingOpens: [URL] = []
     /// Where each export is being written, by download.
@@ -23,6 +24,16 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         config.websiteDataStore = .default()
         let content = config.userContentController
         content.add(ScriptMessageRelay { [weak self] _ in self?.showPicker() }, name: "rawRushPick")
+        // Saved edits (Documents › RawRush saves); Recent opens the photo's copy.
+        let saves = EditSaves(onOpen: { [weak self] url in
+            guard let self else { return }
+            if let url { self.open(url); return }
+            self.showMessage("This photo’s copy is no longer in RawRush. Pick it again to open it with its edits.") { [weak self] in
+                self?.showPicker()
+            }
+        })
+        self.saves = saves
+        content.addScriptMessageHandler(saves, contentWorld: .page, name: "rawRushSaves")
         // What the page can ask of the app (src/raw/native-decode.ts,
         // src/utils/native-pick.ts) and how far above SDR white the screen
         // goes (src/state/hdr-store.ts).
@@ -94,6 +105,7 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
 
     /// Opens a local photo file in the editor (served to the page by token).
     func open(_ url: URL) {
+        saves?.notePhoto(url)
         guard pageLoaded else { pendingOpens.append(url); return }
         let token = schemeHandler.registerExternal(url)
         let args = String(data: try! JSONSerialization.data(withJSONObject: ["/__external/\(token)", url.lastPathComponent]), encoding: .utf8)!
