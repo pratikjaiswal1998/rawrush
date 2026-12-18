@@ -6,41 +6,7 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- Copy and paste settings. Right-click (or two-finger click) a photo and
-  choose Copy Settings, then right-click another photo and choose Paste
-  Settings to give it the same look, Local Looks included (its rotation
-  stays). ⌘C and ⌘V do the same, Undo takes a paste back, and the copied
-  settings stay copied while you browse and after you quit. Right-click a
-  photo in Recent to copy its settings or paste into it without opening it.
-- Presets. Save Settings as Preset… keeps a look under a name, and the
-  Presets submenu applies it to any photo. Each preset is a small file in
-  Documents › RawRush presets, so you can back them up or share them.
-- More photo formats: every camera RAW macOS supports (Canon CR2/CR3, Nikon
-  NEF, Sony ARW, Fujifilm RAF, Olympus ORF, Panasonic RW2, Pentax, Leica,
-  Hasselblad, Phase One and more), JPEG XL, OpenEXR, Radiance HDR, Photoshop
-  PSD, JPEG 2000 and Canon/Fujifilm HIF. Open, File › Open…, "Open With" in
-  Finder and arrow-key browsing all take them.
-- HDR for more photos: gain-map AVIF and JPEG XL, PQ and HLG photos (HDR AVIF,
-  HEIC, JPEG XL, 16-bit PNG and TIFF), and floating-point photos with
-  highlights above white (OpenEXR, Radiance, 16/32-bit float TIFF). With HDR
-  off they are tone mapped to SDR the way macOS shows them on an SDR screen.
-
-### Changed
-
-- With HDR on, the histogram reaches past SDR white: a marked HDR area with
-  ticks at +1, +2… stops (up to +4) shows how far the highlights go. Before,
-  it stopped at SDR white, so HDR on and off looked the same.
-
-### Fixed
-
-- A PQ or HLG photo with HDR off showed its highlights clipped instead of tone
-  mapped.
-- A photo with the wrong file extension opens anyway: RawRush goes by what the
-  file is.
-
-## [1.1.0] - 2026-12-18
+## [1.1.0] - 2026-12-19
 
 ### Added
 
@@ -66,6 +32,24 @@ Notable changes to RawRush. The format follows
 - A Share button in the toolbar opens the macOS share menu (AirDrop,
   Messages, Mail, Notes, Photos and more) with the photo and its edits, as a
   full-size JPEG that keeps HDR when the photo is HDR.
+- Copy and paste settings. Right-click (or two-finger click) a photo and
+  choose Copy Settings, then right-click another photo and choose Paste
+  Settings to give it the same look, Local Looks included (its rotation
+  stays). ⌘C and ⌘V do the same, Undo takes a paste back, and the copied
+  settings stay copied while you browse and after you quit. Right-click a
+  photo in Recent to copy its settings or paste into it without opening it.
+- Presets. Save Settings as Preset… keeps a look under a name, and the
+  Presets submenu applies it to any photo. Each preset is a small file in
+  Documents › RawRush presets, so you can back them up or share them.
+- More photo formats: every camera RAW macOS supports (Canon CR2/CR3, Nikon
+  NEF, Sony ARW, Fujifilm RAF, Olympus ORF, Panasonic RW2, Pentax, Leica,
+  Hasselblad, Phase One and more), JPEG XL, OpenEXR, Radiance HDR, Photoshop
+  PSD, JPEG 2000 and Canon/Fujifilm HIF. Open, File › Open…, "Open With" in
+  Finder and arrow-key browsing all take them.
+- HDR for more photos: gain-map AVIF and JPEG XL, PQ and HLG photos (HDR AVIF,
+  HEIC, JPEG XL, 16-bit PNG and TIFF), and floating-point photos with
+  highlights above white (OpenEXR, Radiance, 16/32-bit float TIFF). With HDR
+  off they are tone mapped to SDR the way macOS shows them on an SDR screen.
 
 ### Changed
 
@@ -77,15 +61,21 @@ Notable changes to RawRush. The format follows
   as the fallback and gives the same picture.
 - Exports are named after the photo with a version instead of a timestamp:
   `IMG_1234_v1.jpg`, or `_v2` and so on if that name is already in the folder.
+- With HDR on, the histogram reaches past SDR white: a marked HDR area with
+  ticks at +1, +2… stops (up to +4) shows how far the highlights go. Before,
+  it stopped at SDR white, so HDR on and off looked the same.
 
 ### Fixed
 
 - Clicking Recent seemed to do nothing: its list was cut off by the edge of
   the toolbar.
-
 - A photo turned 90° or 270° exported squashed into the unturned shape.
 - Very large photos (such as a 290 MB TIFF) failed to open with "The I/O read
   operation failed".
+- A PQ or HLG photo with HDR off showed its highlights clipped instead of tone
+  mapped.
+- A photo with the wrong file extension opens anyway: RawRush goes by what the
+  file is.
 
 ## [1.0.0] - 2026-12-17
 
