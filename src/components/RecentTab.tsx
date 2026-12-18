@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
+import { photoAcceptString } from '../utils/photo-formats'
 import {
   getRecentFiles,
   saveRecentFile,
@@ -53,7 +54,7 @@ export function RecentTab() {
 
       if (!file) {
         // Handle unavailable or permission denied — fall back to picker
-        file = await triggerFileInput('.dng,.DNG,.jpg,.jpeg,.png,.tiff,.tif,.heic,.heif,.webp,.avif,.bmp,.gif,.svg')
+        file = await triggerFileInput(photoAcceptString())
         if (!file) return
       }
 

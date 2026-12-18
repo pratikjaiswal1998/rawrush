@@ -6,8 +6,8 @@
 its whole folder with the arrow keys, fix it in seconds, and save it as a photo
 or a video. No catalog to import into, no fuss.
 
-RawRush opens iPhone ProRAW and other DNGs, HEIC, JPEG, PNG, TIFF and more, in
-HDR on an HDR display. It's built on the
+RawRush opens iPhone ProRAW and every camera RAW macOS supports, HEIC, JPEG,
+AVIF, JPEG XL, PNG, TIFF, OpenEXR and more, in HDR on an HDR display. It's built on the
 [RAW Editor](https://github.com/pratikjaiswal1998/raw-editor) web app's React
 editor, wrapped in a small native Swift app that decodes photos with macOS.
 
@@ -46,8 +46,9 @@ Photos, straight from the Mac's share menu.
 
 ### HDR
 
-iPhone ProRAW, and iPhone HEIC and JPEG photos with HDR, show their bright
-highlights on an HDR display, like the MacBook Pro's screen, and keep them
+iPhone ProRAW and camera RAWs, photos with a gain map (iPhone HEIC and JPEG,
+AVIF, JPEG XL), PQ and HLG photos, and float photos (OpenEXR, 32-bit TIFF) show
+their bright highlights on an HDR display, like the MacBook Pro's screen, and keep them
 through every edit. The HDR button turns it on or off, and a badge on the photo
 says whether you're seeing HDR or SDR. Save an HDR JPEG with a gain map:
 Photos and other HDR-aware apps show its highlights, and every other app shows
@@ -69,8 +70,9 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 - Open files from the Open button, File › Open… (⌘O) or "Open With" in Finder
 - Non-destructive editing with full undo/redo history
 - GPU processing (WebGPU, or WebGL 2 where WebGPU is missing)
-- Photos decoded by macOS: iPhone ProRAW's real raw data, color-managed HEIC,
-  JPEG, TIFF and more
+- Photos decoded by macOS: iPhone ProRAW's real raw data (JPEG XL compressed
+  too), every camera RAW macOS knows, color-managed HEIC, JPEG, AVIF, JPEG XL,
+  16-bit PNG and TIFF, OpenEXR, PSD and more
 - Trackpad pinch zoom, ⌘+ / ⌘− / ⌘0 to zoom or fit the photo
 
 ### Adjustments

@@ -18,14 +18,29 @@ served from disk (Finder, Open, arrow keys) is decoded from disk by its token
 
 | Input | Path |
 | --- | --- |
-| RAW: DNG including ProRAW with JPEG XL tiles, and the camera RAWs macOS supports | `CIRAWFilter`, the real raw data. Orientation is reported and applied by the editor as an editable rotation, as for DNGs below |
-| JPEG, HEIC/HEIF, PNG, TIFF, WebP, AVIF and the rest | `CIImage(data:)`, color-managed, orientation applied |
+| RAW: DNG including ProRAW with JPEG XL tiles, and the camera RAWs macOS supports (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, 3FR, IIQ and more) | `CIRAWFilter`, the real raw data, never the embedded preview. Orientation is reported and applied by the editor as an editable rotation, as for DNGs below |
+| JPEG, HEIC/HEIF, AVIF, JPEG XL, PNG, TIFF (8/16-bit and float), OpenEXR, Radiance HDR, PSD, JPEG 2000, WebP and the rest | `CIImage(data:)`, color-managed, orientation applied |
+
+The type comes from the file's bytes (`CGImageSourceGetType`), so a misnamed
+file still opens; the name is the fallback and the RAW hint. The list of
+extensions the app offers is `PhotoFormats` in `main.swift` and
+`src/utils/photo-formats.ts` (a browser offers only what it can decode).
 
 Photos are scaled to at most 4032 × 3024 pixels (12 MP), so a 48 MP ProRAW
-opens at exactly half size. With HDR on (§3), a RAW decodes with
-`extendedDynamicRangeAmount = 1`, and a photo with a gain map (iPhone HEIC and
-JPEG) or an HDR color space decodes with `expandToHDR`. With HDR off they
-decode as SDR. If macOS can't decode a file, the page's own decoders take
+opens at exactly half size. A photo has an HDR version when it is:
+
+| Source | HDR decode | Example |
+| --- | --- | --- |
+| A RAW | `extendedDynamicRangeAmount = 1` | iPhone ProRAW, any camera RAW |
+| A gain map (Apple's or ISO 21496-1) | `expandToHDR` | iPhone HEIC/JPEG, gain-map AVIF and JPEG XL, RawRush's own HDR JPEGs |
+| A PQ or HLG photo | decodes above 1 by itself | HDR AVIF, HEIC, JPEG XL, 16-bit PNG/TIFF |
+| A float photo with highlights above white (peak luminance > 1) | decodes above 1 by itself | OpenEXR, Radiance `.hdr`, 16/32-bit float TIFF |
+
+An integer photo without PQ/HLG is never HDR, even if wide-gamut colors put a
+channel above 1 in sRGB (hence luminance, not the brightest channel, for float
+photos). With HDR off, RAWs and gain maps decode as SDR; PQ, HLG and float
+photos are tone mapped to SDR white with `CIToneMapHeadroom` (macOS 15+,
+clipped on 14). If macOS can't decode a file, the page's own decoders take
 over.
 
 ### In a browser, or as the fallback: the page's decoders
