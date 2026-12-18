@@ -321,6 +321,29 @@
   background: rgba(255,209,102,0.12);
   box-shadow: inset 0 0 0 1px rgba(255,209,102,0.45);
 }
+/* "HDR" on top, the photo's format (DNG, JPEG…) under it: gold when the
+   photo has HDR, gray when it doesn't. */
+.toolbar-hdr {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.05;
+}
+.toolbar-hdr-format {
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--text-muted, #6b6b75);
+  max-width: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolbar-hdr-format--hdr {
+  color: #ffd166;
+}
 
 /* ===== TAB BAR ===== */
 .tab-bar {

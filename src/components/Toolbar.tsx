@@ -71,6 +71,9 @@ export function Toolbar() {
   const setHdrPref = useHdrStore((s) => s.setPref)
   const viewer = useModeStore((s) => s.mode === 'viewer')
   const setMode = useModeStore((s) => s.setMode)
+  const hdrAvailable = useHdrStore((s) => s.available)
+  // The open photo's format (DNG, JPEG, HEIC…), shown under "HDR" on the button.
+  const format = photoFormatLabel(fileName)
 
   // `browse`: reached with the arrow keys. The current photo stays on screen
   // (no full-window overlay) until the next one is decoded, a photo that was
@@ -250,7 +253,15 @@ export function Toolbar() {
               ? 'HDR on: photos that have it show their brighter-than-white highlights. Click for SDR.'
               : 'HDR off. Click to show the HDR highlights of photos that have them.'}
         >
-          HDR
+          <span className="toolbar-hdr-label">HDR</span>
+          {format && (
+            <span
+              className={`toolbar-hdr-format${hdrAvailable ? ' toolbar-hdr-format--hdr' : ''}`}
+              title={hdrAvailable ? `This ${format} has HDR` : `This ${format} has no HDR`}
+            >
+              {format}
+            </span>
+          )}
         </button>}
         <div className="toolbar-mode" role="group" aria-label="Mode">
           <button
@@ -292,4 +303,12 @@ export function Toolbar() {
       </div>
     </div>
   )
+}
+
+/** "DNG", "JPEG", "HEIC"… from a file name; null with no photo open. */
+function photoFormatLabel(fileName: string | null | undefined): string | null {
+  const ext = fileName?.split('.').pop()?.toLowerCase()
+  if (!fileName || !ext || ext === fileName.toLowerCase()) return null
+  const names: Record<string, string> = { jpg: 'JPEG', jpeg: 'JPEG', tif: 'TIFF', tiff: 'TIFF', heif: 'HEIF', hif: 'HEIF', jxl: 'JPEG XL', jp2: 'JPEG 2000' }
+  return names[ext] ?? ext.toUpperCase()
 }
