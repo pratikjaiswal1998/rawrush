@@ -28,7 +28,7 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         let saves = EditSaves(onOpen: { [weak self] url in
             guard let self else { return }
             if let url { self.open(url); return }
-            self.showMessage("This photo’s copy is no longer in RawRush. Pick it again to open it with its edits.") { [weak self] in
+            self.showMessage("RawRush no longer has its copy of this photo. Pick it again in Photos or Files and its edits come back.") { [weak self] in
                 self?.showPicker()
             }
         })

@@ -190,13 +190,15 @@ export async function deleteRecentFile(fileName: string, fileSize?: number): Pro
 }
 
 /**
- * Mac app: opens the saved photo from where it is, as if from Finder, with
- * its edits (the app asks where it went if it isn't there). False if the
- * entry has no path or this isn't the Mac app.
+ * Mac and iPhone app: opens the saved photo from where it is, with its edits.
+ * If it isn't there (or, on iPhone, the save never recorded a copy), the app
+ * says so and asks for the photo again. False if this isn't the app, or on
+ * the Mac when the entry has no path.
  */
 export function openSavedPhoto(entry: RecentFile): boolean {
-  if (!entry.path || !nativeSaves()) return false
-  callSaves({ op: 'open', path: entry.path })
+  const ios = window.__rawRushApp?.platform === 'ios'
+  if (!nativeSaves() || (!entry.path && !ios)) return false
+  callSaves({ op: 'open', path: entry.path ?? '' })
     .catch((e) => alert(`Couldn’t open ${entry.fileName}: ${e instanceof Error ? e.message : e}`))
   return true
 }
