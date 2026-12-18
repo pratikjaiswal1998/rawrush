@@ -9,6 +9,7 @@ export interface RecentFile {
   adjustments: GlobalAdjustments
   masks: Mask[]
   rotation: number
+  path?: string                         // Mac app: where the photo is (added by the app), so Recent can open it
 }
 
 type Settings = Pick<RecentFile, 'adjustments' | 'masks' | 'rotation'>
@@ -29,6 +30,7 @@ type SavesMessage =
   | { op: 'get' | 'delete' | 'trash'; file: string }
   | { op: 'put'; file: string; json: string; ifAbsent?: boolean; modified?: number }
   | { op: 'recent'; limit: number }
+  | { op: 'open'; path: string }
 
 const nativeSaves = () => window.webkit?.messageHandlers?.rawRushSaves
 
@@ -185,6 +187,18 @@ export async function deleteRecentFile(fileName: string, fileSize?: number): Pro
   }
   const db = await openDb()
   await idbDelete(db, fileName)
+}
+
+/**
+ * Mac app: opens the saved photo from where it is, as if from Finder, with
+ * its edits (the app asks where it went if it isn't there). False if the
+ * entry has no path or this isn't the Mac app.
+ */
+export function openSavedPhoto(entry: RecentFile): boolean {
+  if (!entry.path || !nativeSaves()) return false
+  callSaves({ op: 'open', path: entry.path })
+    .catch((e) => alert(`Couldn’t open ${entry.fileName}: ${e instanceof Error ? e.message : e}`))
+  return true
 }
 
 export async function getFileFromHandle(handle: FileSystemFileHandle): Promise<File | null> {

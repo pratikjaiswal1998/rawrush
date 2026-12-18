@@ -443,7 +443,32 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     }()
     private let queue = DispatchQueue(label: "RawRush.EditSaves")
     private let onWriteError: (Error) -> Void
-    init(onWriteError: @escaping (Error) -> Void) { self.onWriteError = onWriteError }
+    /// Recent asked to open a photo: its URL, and whether it's still there.
+    private let onOpen: (URL, Bool) -> Void
+    /// Photos the app handed to the page, by save name (`<name> [<size>]`):
+    /// a photo's save file records where it is, so Recent can open it again.
+    private var photoPaths: [String: String] = [:]
+    init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool) -> Void) {
+        self.onWriteError = onWriteError
+        self.onOpen = onOpen
+    }
+
+    func notePhoto(_ url: URL) {
+        queue.async {
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return }
+            self.photoPaths["\(url.lastPathComponent) [\(size)]"] = url.path
+        }
+    }
+
+    /// The save's JSON with the photo's path in it (`path`).
+    private static func json(_ json: String, withPath path: String) -> String {
+        guard var object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
+              object["path"] as? String != path else { return json }
+        object["path"] = path
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .withoutEscapingSlashes])
+        else { return json }
+        return String(decoding: data, as: UTF8.self)
+    }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
@@ -481,8 +506,9 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             return try String(contentsOf: url, encoding: .utf8)
         case "put":
             let url = try fileURL(body)
-            guard let json = body["json"] as? String else { throw CocoaError(.coderInvalidValue) }
+            guard var json = body["json"] as? String else { throw CocoaError(.coderInvalidValue) }
             if body["ifAbsent"] as? Bool == true, fm.fileExists(atPath: url.path) { return false }
+            if let file = body["file"] as? String, let path = photoPaths[file] { json = Self.json(json, withPath: path) }
             try fm.createDirectory(at: Self.folder, withIntermediateDirectories: true)
             try Data(json.utf8).write(to: url, options: .atomic)
             if let ms = (body["modified"] as? NSNumber)?.doubleValue {
@@ -494,6 +520,12 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             guard fm.fileExists(atPath: url.path) else { return false }
             if op == "trash" { try fm.trashItem(at: url, resultingItemURL: nil) } else { try fm.removeItem(at: url) }
             return true
+        case "open":
+            // Recent: open the photo where its save says it is, as if from Finder.
+            guard let path = body["path"] as? String, path.hasPrefix("/") else { throw CocoaError(.fileNoSuchFile) }
+            let found = fm.isReadableFile(atPath: path)
+            DispatchQueue.main.async { self.onOpen(URL(fileURLWithPath: path), found) }
+            return found
         case "recent":
             // The most recently opened or edited, newest first.
             let limit = (body["limit"] as? NSNumber)?.intValue ?? 10
@@ -573,9 +605,10 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
             guard let step = (body as? NSNumber)?.intValue, step != 0 else { return }
             self?.browse(step > 0 ? 1 : -1)
         }, name: "rawEditorBrowse")
-        webView.configuration.userContentController.addScriptMessageHandler(
-            EditSaves { [weak self] error in self?.reportSaveError(error) },
-            contentWorld: .page, name: "rawRushSaves")
+        let saves = EditSaves(onWriteError: { [weak self] error in self?.reportSaveError(error) },
+                              onOpen: { [weak self] url, found in self?.reopen(url, found: found) })
+        self.saves = saves
+        webView.configuration.userContentController.addScriptMessageHandler(saves, contentWorld: .page, name: "rawRushSaves")
         // What the page can ask of the app (src/raw/native-decode.ts), and how
         // far above SDR white the window's screen can show (src/state/hdr-store.ts).
         let headroom = (window.screen ?? NSScreen.main)?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
@@ -643,6 +676,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     // Serve the file through the scheme handler and let the page fetch it
     // into a File, then run the normal open pipeline.
     private func load(_ url: URL, browse: Bool) {
+        saves?.notePhoto(url)
         guard pageLoaded else { pendingLoads.append((url, browse)); return }
         let token = schemeHandler.registerExternal(url)
         let args = String(data: try! JSONSerialization.data(withJSONObject: ["/__external/\(token)", url.lastPathComponent]), encoding: .utf8)!
@@ -689,6 +723,43 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         let picker = NSSharingServicePicker(items: [file])
         sharePicker = picker
         picker.show(relativeTo: anchor, of: webView, preferredEdge: below)
+    }
+
+    private var saves: EditSaves?
+
+    /// A photo picked in the page's file panel: the arrow keys browse its
+    /// folder, and its save file records where it is (for Recent).
+    private func picked(_ url: URL) {
+        browser.setCurrent(url)
+        saves?.notePhoto(url)
+    }
+
+    // Recent: open the photo where its save file says it is, as if from
+    // Finder. If it isn't there any more, ask where it is now.
+    private func reopen(_ url: URL, found: Bool) {
+        if found { open(url); return }
+        if Self.answerPanelForTesting({ [weak self] picked in if let picked { self?.open(picked) } }) { return }
+        guard let window else { return }
+        let folder = url.deletingLastPathComponent()
+        let panel = NSOpenPanel()
+        panel.message = "“\(url.lastPathComponent)” is no longer in “\(folder.lastPathComponent)”. Find it to open it again."
+        panel.canChooseDirectories = false
+        panel.directoryURL = FileManager.default.fileExists(atPath: folder.path) ? folder : nil
+        panel.beginSheetModal(for: window) { [weak self] result in
+            if result == .OK, let picked = panel.url { self?.open(picked) }
+        }
+    }
+
+    /// Test hook: `--pick <file>` (or `--pick CANCEL`) answers a file panel
+    /// after `--pick-delay` seconds (default 0.5) instead of showing it.
+    private static func answerPanelForTesting(_ done: @escaping (URL?) -> Void) -> Bool {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--pick"), i + 1 < args.count else { return false }
+        let delay = args.firstIndex(of: "--pick-delay").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil } ?? 0.5
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            done(args[i + 1] == "CANCEL" ? nil : URL(fileURLWithPath: args[i + 1]))
+        }
+        return true
     }
 
     private func reportUnreadable(_ folder: URL, _ error: Error) {
@@ -804,16 +875,10 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         // Test hook: `--pick <file>` (or `--pick CANCEL`) answers the page's
         // file picker after `--pick-delay` seconds (default 0.5) instead of
         // showing the panel, so the web Open button path can be tested.
-        let args = CommandLine.arguments
-        if let i = args.firstIndex(of: "--pick"), i + 1 < args.count {
-            let delay = args.firstIndex(of: "--pick-delay").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil } ?? 0.5
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                let urls = args[i + 1] == "CANCEL" ? nil : [URL(fileURLWithPath: args[i + 1])]
-                if let first = urls?.first { self?.browser.setCurrent(first) }
-                completionHandler(urls)
-            }
-            return
-        }
+        if Self.answerPanelForTesting({ [weak self] url in
+            if let url { self?.picked(url) }
+            completionHandler(url.map { [$0] })
+        }) { return }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = false
@@ -821,7 +886,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         guard let window else { completionHandler(nil); return }
         panel.beginSheetModal(for: window) { [weak self] result in
             // The picked photo is where the arrow keys browse from.
-            if result == .OK, let first = panel.urls.first { self?.browser.setCurrent(first) }
+            if result == .OK, let first = panel.urls.first { self?.picked(first) }
             completionHandler(result == .OK ? panel.urls : nil)
         }
     }

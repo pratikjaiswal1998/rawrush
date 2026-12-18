@@ -20,6 +20,9 @@ Notable changes to RawRush. The format follows
   a gain map for Photos and other HDR-aware apps (macOS 15 or later).
 - When a photo won't open while you browse, an arrow key closes the error
   message and moves on to the next photo in that direction.
+- Recent opens a photo straight from where it is on your Mac, with its edits.
+  If the photo was moved, RawRush asks where it is now. (Before, it asked you
+  to find the file every time.)
 - A Share button in the toolbar opens the macOS share menu (AirDrop,
   Messages, Mail, Notes, Photos and more) with the photo and its edits, as a
   full-size JPEG that keeps HDR when the photo is HDR.
@@ -36,6 +39,9 @@ Notable changes to RawRush. The format follows
   `IMG_1234_v1.jpg`, or `_v2` and so on if that name is already in the folder.
 
 ### Fixed
+
+- Clicking Recent seemed to do nothing: its list was cut off by the edge of
+  the toolbar.
 
 - A photo turned 90° or 270° exported squashed into the unturned shape.
 - Very large photos (such as a 290 MB TIFF) failed to open with "The I/O read

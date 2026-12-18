@@ -9,7 +9,7 @@ All of them end up in `loadFile` (`Toolbar.tsx`):
 | Open button | `showOpenFilePicker` if present, else a hidden `<input type=file>` (`triggerFileInput`). In the Mac app, WKWebView answers with an `NSOpenPanel` (`runOpenPanelWith`) |
 | File ▸ Open… (⌘O), Finder "Open With", Dock drop, launch args | Swift `open(url)` → `__rawEditorOpenURL` |
 | Arrow keys | Web posts ±1 → Swift `browse` → `__rawEditorOpenURL(…, browse=true)` |
-| Recent list | `RecentTab` / `RecentDropdown` ask for the file again, re-decode it, call `restoreImage` with the saved entry, then `markEditBaseline(fileSize)` |
+| Recent list | Mac app, save with a `path`: `openSavedPhoto` → Swift `open {path}` → `open(url)`, as from Finder; if the photo isn't there, an `NSOpenPanel` asks where it is now. Otherwise `RecentTab` / `RecentDropdown` ask for the file again, re-decode it, call `restoreImage` with the saved entry, then `markEditBaseline(fileSize)` |
 
 Loads go through `enqueueLoad`: one at a time, and only the **newest** waiting
 request runs, so mashing the arrow key can't mix up pixels from two photos.
@@ -76,7 +76,7 @@ Every photo keeps its edits, however it's opened again: arrow keys, Finder,
 `src/utils/recent-files.ts` picks the backend: if
 `window.webkit.messageHandlers.rawRushSaves` exists it uses files, otherwise
 IndexedDB. A `RecentFile` is
-`{fileName, fileSize?, openedAt, handle, adjustments, masks, rotation}`; the
+`{fileName, fileSize?, openedAt, handle, adjustments, masks, rotation, path?}`; the
 pixels are never stored, and `handle` is dropped from the JSON (WKWebView has
 no `FileSystemFileHandle`, so it is always `null` in the Mac app).
 
@@ -91,6 +91,7 @@ A `WKScriptMessageHandlerWithReply` registered as `rawRushSaves`, so
 | `put {file, json, ifAbsent?, modified?}` | Atomic write; creates the folder. `ifAbsent` skips an existing file; `modified` (ms) sets the file's modification date |
 | `delete {file}` | Removes the file (used when converting old saves) |
 | `trash {file}` | Moves it to the Trash (removing a photo from Recent) |
+| `open {path}` | Recent: opens the photo at `path` as from Finder, or asks where it went; replies whether it was there |
 | `recent {limit}` | JSON of the `limit` most recently modified files (newest first) |
 
 `file` is the name without `.json`; Swift replaces `/` and `:`, strips
@@ -118,7 +119,10 @@ rebuild.
   older saves gain newer fields), and the entry's `openedAt` is bumped.
   Otherwise the photo starts fresh (`setImage`, auto-rotate from orientation).
 - **Recent** lists the 10 most recently modified save files, sorted by
-  `openedAt`. Removing one moves its save file to the Trash.
+  `openedAt`. In the Mac app, `put` adds the photo's `path` to its save when
+  the app handed that photo (same name and size) to the page
+  (`EditSaves.notePhoto`, from `load` and the file panel), so clicking it in
+  Recent reopens it from there. Removing one moves its save file to the Trash.
 - Separately, `sessionStorage` (`raw-editor-session`) keeps the current edit
   across a page reload.
 

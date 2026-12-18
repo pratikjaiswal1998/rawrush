@@ -103,7 +103,10 @@
   min-height: 44px;
   gap: 8px;
   flex-wrap: nowrap;
-  overflow: hidden; /* prevent long filename from breaking the row */
+  /* Clip sideways so a long filename can't break the row, but let the
+     Recent menu hang below. */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .toolbar-left, .toolbar-right {

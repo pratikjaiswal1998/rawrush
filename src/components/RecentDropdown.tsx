@@ -6,6 +6,7 @@ import {
   saveRecentFile,
   deleteRecentFile,
   getFileFromHandle,
+  openSavedPhoto,
   type RecentFile,
 } from '../utils/recent-files'
 import { markEditBaseline } from '../utils/recent-edits'
@@ -52,6 +53,7 @@ export function RecentDropdown() {
   }, [open])
 
   const handleReload = async (recent: RecentFile) => {
+    if (openSavedPhoto(recent)) { setOpen(false); return }
     setLoadingId(recent.fileName)
     setLoading(true)
     setOpen(false)
