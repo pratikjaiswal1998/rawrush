@@ -43,7 +43,7 @@ void main() {
   // Flip Y: image data has row 0 at top, but WebGL texture Y=0 is at bottom.
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
   uv = rotateUv(uv, uRotation);
-  vec3 color = texture(uImage, uv).rgb;
+  vec3 color = toP3(texture(uImage, uv).rgb);
 
   color = applyLayerAdjustments(color);
 

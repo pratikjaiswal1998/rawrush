@@ -14,7 +14,7 @@ export interface HdrOptions {
 export const SDR: HdrOptions = { hdr: false, display: false, headroom: 1 }
 
 /**
- * Counts per bin for R, G and B. SDR: 256 bins, 0 to SDR white (sRGB-encoded,
+ * Counts per bin for R, G and B. SDR: 256 bins, 0 to SDR white (encoded,
  * like the picture). HDR (`hdrStops` > 0): the same 256 SDR bins, then
  * HDR_BINS_PER_STOP bins for each stop above SDR white, up to `hdrStops`.
  */
@@ -25,8 +25,11 @@ export const HDR_BINS_PER_STOP = 64
 /** The most stops above SDR white an HDR histogram shows (16× white). */
 const MAX_HDR_STOPS = 4
 
-/** Linear extended-sRGB RGBA half floats, rows top to bottom (HDR export). */
+/** Linear Display P3 RGBA half floats, HDR above 1, rows top to bottom. */
 export interface HdrRender { data: Uint16Array; width: number; height: number }
+
+/** RGBA bytes in `colorSpace`, rows top to bottom. */
+export interface SdrRender { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number; colorSpace: PredefinedColorSpace }
 
 /**
  * What Canvas, the histogram and the export panel need from a renderer:
@@ -48,13 +51,13 @@ export interface Renderer {
     rotation: number,
     hdr?: HdrOptions,
   ): void
-  /** Full-size SDR render (HDR photos fitted into SDR) on a 2D-encodable canvas. */
+  /** Full-size SDR render (HDR photos fitted into SDR). */
   renderFullRes(
     adjustments: GlobalAdjustments,
     maskLayerAdjustments: MaskAdjustments[],
     rotation: number,
     hdr?: HdrOptions,
-  ): Promise<HTMLCanvasElement>
+  ): Promise<SdrRender>
   /** Full-size linear HDR render for an HDR (gain map) export, or with its
    *  highlights fitted into `headroom` for an HDR video. WebGPU only. */
   renderFullResHdr?(
@@ -101,8 +104,8 @@ function halfLut(): Float32Array {
   return (halfToFloat = lut)
 }
 
-/** sRGB encoding of a linear value in [0, 1]. */
-const srgb = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
+/** Encoding of a linear value in [0, 1], the same in sRGB and Display P3. */
+const encode = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
 
 /**
  * Bins sampled linear RGBA half floats (an HDR render, nothing clamped): up
@@ -124,7 +127,7 @@ export function histogramOfHdr(pixels: Uint16Array, pixelCount: number): Histogr
   const b = new Uint32Array(bins)
   const bin = (v: number) => {
     if (!(v > 0)) return 0
-    if (v <= 1) return Math.round(srgb(v) * 255)
+    if (v <= 1) return Math.round(encode(v) * 255)
     return Math.min(bins - 1, 255 + Math.ceil(Math.log2(v) * HDR_BINS_PER_STOP))
   }
   for (let i = 0; i < pixelCount * 4; i += step) {

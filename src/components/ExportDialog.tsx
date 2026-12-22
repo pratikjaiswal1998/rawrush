@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { getPipeline } from './Canvas'
-import { downloadBlob, exportImage, type ImageFormat } from '../utils/file-io'
+import { renderToCanvas } from '../engine/color-space'
+import type { SdrRender } from '../engine/renderer'
+import { canWriteWebP, downloadBlob, exportImage, type ImageFormat } from '../utils/file-io'
 import { encodeHdrJpeg, encodeVideo, hasNativeVideo, VIDEO_HEADROOM, type VideoCodec } from '../raw/native-decode'
 import { useHdrStore } from '../state/hdr-store'
 import { exportReelVideo, getReelFileExt, targetDims, type ReelAspect } from '../utils/video-export'
@@ -13,6 +15,8 @@ const FORMAT_LABEL: Record<ImageFormat, string> = {
   png: 'PNG',
   webp: 'WebP',
 }
+
+const FORMATS: ImageFormat[] = canWriteWebP ? ['jpeg', 'png', 'webp'] : ['jpeg', 'png']
 
 const REEL_ASPECTS: { value: ReelAspect; label: string; hint: string }[] = [
   { value: '9:16', label: '9:16', hint: 'Reels, TikTok, Shorts' },
@@ -78,9 +82,9 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
 
   const maskLayerAdjustments = () => masks.filter((m) => m.enabled).map((m) => m.adjustments)
 
-  // Render the full-res canvas on demand (SDR: an HDR photo's highlights are
+  // The full-size picture on demand (SDR: an HDR photo's highlights are
   // fitted into SDR). Shared by image and video paths.
-  const renderFullRes = async (): Promise<HTMLCanvasElement | null> => {
+  const renderFullRes = async (): Promise<SdrRender | null> => {
     const pipeline = getPipeline()
     if (!pipeline || !originalImage) return null
     return pipeline.renderFullRes(adjustments, maskLayerAdjustments(), rotation, {
@@ -99,13 +103,13 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
       const pipeline = getPipeline()
       if (exportHdr && pipeline?.renderFullResHdr) {
         const hdr = await pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation)
-        const blob = await encodeHdrJpeg(hdr.data, hdr.width, hdr.height, quality / 100)
+        const blob = await encodeHdrJpeg(hdr, quality / 100)
         downloadBlob(blob, `${baseName}_v1.jpg`)
         return
       }
-      const canvas = await renderFullRes()
-      if (!canvas) throw new Error('No image loaded')
-      await exportImage(canvas, format, quality, baseName)
+      const render = await renderFullRes()
+      if (!render) throw new Error('No image loaded')
+      await exportImage(render, format, quality, baseName)
     } catch (e) {
       alert(`Export failed: ${e instanceof Error ? e.message : e}`)
     } finally {
@@ -132,16 +136,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
     if (videoHdr && pipeline?.renderFullResHdr) {
       return pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation, codec === 'dolby' ? VIDEO_HEADROOM : undefined)
     }
-    const canvas = await renderFullRes()
-    if (!canvas) return null
-    // A WebGL canvas can't be read back directly: copy it to a 2D one.
-    const { width, height } = canvas
-    const copy = document.createElement('canvas')
-    copy.width = width
-    copy.height = height
-    const ctx = copy.getContext('2d')!
-    ctx.drawImage(canvas, 0, 0)
-    return { data: ctx.getImageData(0, 0, width, height).data, width, height }
+    return renderFullRes()
   }
 
   const handleDownloadReel = async () => {
@@ -159,9 +154,9 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
         downloadBlob(blob, `${baseName}_v1.mp4`)
         return
       }
-      const canvas = await renderFullRes()
-      if (!canvas) throw new Error('No image loaded')
-      await exportReelVideo(canvas, {
+      const render = await renderFullRes()
+      if (!render) throw new Error('No image loaded')
+      await exportReelVideo(renderToCanvas(render), {
         aspect: reelAspect,
         durationSec: reelDuration,
         blurBackground: blurBg,
@@ -204,7 +199,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
 
         {/* Format segmented control */}
         <div className="export-format-tabs" role="tablist">
-          {(Object.keys(FORMAT_LABEL) as ImageFormat[]).map((f) => (
+          {FORMATS.map((f) => (
             <button
               key={f}
               role="tab"

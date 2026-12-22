@@ -2,7 +2,7 @@ import { getPipeline } from '../components/Canvas'
 import { encodeHdrJpeg } from '../raw/native-decode'
 import { useEditorStore } from '../state/editor-store'
 import { useHdrStore } from '../state/hdr-store'
-import { canvasToBlob } from './file-io'
+import { encodeImage } from './file-io'
 
 /** The Mac app can show the macOS share menu (AirDrop, Messages, Mail…). */
 export const canShare = (): boolean => !!window.__rawRushApp?.share
@@ -20,11 +20,10 @@ export async function sharePhoto(anchor: DOMRect): Promise<void> {
   const hdr = useHdrStore.getState().decoded
   let jpeg: Blob
   if (hdr && window.__rawRushApp?.hdrExport && pipeline.renderFullResHdr) {
-    const render = await pipeline.renderFullResHdr(adjustments, looks, rotation)
-    jpeg = await encodeHdrJpeg(render.data, render.width, render.height, 0.92)
+    jpeg = await encodeHdrJpeg(await pipeline.renderFullResHdr(adjustments, looks, rotation), 0.92)
   } else {
-    const canvas = await pipeline.renderFullRes(adjustments, looks, rotation, { hdr, display: false, headroom: 1 })
-    jpeg = await canvasToBlob(canvas, 'jpeg', 92)
+    const render = await pipeline.renderFullRes(adjustments, looks, rotation, { hdr, display: false, headroom: 1 })
+    jpeg = await encodeImage(render, 'jpeg', 92)
   }
   const query = new URLSearchParams({
     name: `${fileName ? fileName.replace(/\.[^.]+$/, '') : 'Photo'}.jpg`,

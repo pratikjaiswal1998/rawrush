@@ -48,7 +48,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url else { return }
         let path = url.path
-        if task.request.httpMethod == "POST", ["/__decode", "/__encode-hdr", "/__encode-video"].contains(path) {
+        if task.request.httpMethod == "POST", ["/__decode", "/__encode", "/__encode-hdr", "/__encode-video"].contains(path) {
             serveCodec(task, url: url)
             return
         }
@@ -93,13 +93,17 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         running.remove(ObjectIdentifier(task))
     }
 
-    /// POST /__decode?name=<file name>&hdr=0|1 with a photo's bytes: answers
-    /// its pixels (see PhotoCodec.decode) with the size and HDR facts in
-    /// X- headers. POST /__encode-hdr?w=&h=&quality= with linear RGBA half
-    /// floats: answers an HDR JPEG (gain map). POST
-    /// /__encode-video?w=&h=&hdr=0|1&codec=dolby|hevc|h264&vw=&vh=&px=&py=&pw=
-    /// &seconds=&blur=0|1 with the photo's pixels: answers a video (see
-    /// VideoEncoder).
+    /// All POST:
+    /// - /__decode?name=<file name>&hdr=0|1 with a photo's bytes: answers its
+    ///   pixels (see PhotoCodec.decode), with the size, the HDR facts and the
+    ///   id of its details (PhotoDetails) in X- headers.
+    /// - /__encode?w=&h=&space=display-p3|srgb&format=jpeg|png&quality=&details=<id>
+    ///   with RGBA bytes: answers a photo.
+    /// - /__encode-hdr?w=&h=&quality=&details=<id> with linear Display P3 RGBA
+    ///   half floats: answers an HDR JPEG (gain map).
+    /// - /__encode-video?w=&h=&hdr=0|1&space=&codec=dolby|hevc|h264&vw=&vh=&px=
+    ///   &py=&pw=&seconds=&blur=0|1 with the photo's pixels, in either form:
+    ///   answers a video (see VideoEncoder).
     private func serveCodec(_ task: WKURLSchemeTask, url: URL) {
         let id = ObjectIdentifier(task)
         running.insert(id)
@@ -125,24 +129,32 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
                         "Content-Type": "application/octet-stream",
                         "X-Width": "\(d.width)", "X-Height": "\(d.height)", "X-Orientation": "\(d.orientation)",
                         "X-HDR-Available": d.hdrAvailable ? "1" : "0", "X-HDR": d.hdr ? "1" : "0", "X-Peak": "\(d.peak)",
+                        "X-Details": PhotoDetails.remember(body),
                     ])
                 }
                 func int(_ key: String) -> Int { Int(query[key] ?? "") ?? 0 }
+                func number(_ key: String) -> Double { Double(query[key] ?? "") ?? 0 }
+                let space = query["space"] == "srgb" ? CGColorSpace(name: CGColorSpace.sRGB)! : PhotoCodec.displayP3
                 if path == "/__encode-video" {
-                    func number(_ key: String) -> Double { Double(query[key] ?? "") ?? 0 }
                     guard let codec = VideoEncoder.Codec(rawValue: query["codec"] ?? "") else {
                         throw PhotoCodec.Failure("RawRush can’t make this kind of video.")
                     }
                     let video = try VideoEncoder.encode(
-                        body, width: int("w"), height: int("h"), hdr: query["hdr"] == "1",
+                        body, width: int("w"), height: int("h"), colorSpace: query["hdr"] == "1" ? nil : space,
                         options: .init(codec: codec, width: int("vw"), height: int("vh"),
                                        photoX: number("px"), photoY: number("py"), photoWidth: number("pw"),
                                        seconds: number("seconds"), blurBackground: query["blur"] == "1"))
                     return (video, ["Content-Type": "video/mp4"])
                 }
-                let (jpeg, hdr) = try PhotoCodec.encodeHDRJPEG(
-                    body, width: Int(query["w"] ?? "") ?? 0, height: Int(query["h"] ?? "") ?? 0,
-                    quality: Double(query["quality"] ?? "") ?? 0.92)
+                let details = PhotoDetails.of(query["details"] ?? "")
+                if path == "/__encode" {
+                    let type: UTType = query["format"] == "png" ? .png : .jpeg
+                    let photo = try PhotoCodec.encode(body, width: int("w"), height: int("h"), colorSpace: space, as: type,
+                                                      quality: number("quality"), details: details)
+                    return (photo, ["Content-Type": type.preferredMIMEType ?? "image/jpeg"])
+                }
+                let (jpeg, hdr) = try PhotoCodec.encodeHDRJPEG(body, width: int("w"), height: int("h"),
+                                                               quality: number("quality"), details: details)
                 return (jpeg, ["Content-Type": "image/jpeg", "X-HDR": hdr ? "1" : "0"])
             }
             DispatchQueue.main.async {

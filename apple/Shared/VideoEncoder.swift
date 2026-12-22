@@ -29,13 +29,14 @@ enum VideoEncoder {
     static let frameRate: Int32 = 30
     private static let bitRate = 25_000_000
 
-    /// `pixels`, rows top to bottom: for `hdr`, linear extended-sRGB RGBA half
-    /// floats, else sRGB RGBA bytes. Dolby Vision needs HDR pixels with their
-    /// highlights within about 4.9 (HLG's range above SDR white): the encoder
-    /// adds the metadata to HLG (profile 8.4, what iPhones record; players
-    /// without Dolby Vision show it as HLG). For the SDR formats, HDR pixels
-    /// are tone mapped like the SDR picture in an HDR JPEG.
-    static func encode(_ pixels: Data, width: Int, height: Int, hdr: Bool, options: Options) throws -> Data {
+    /// `pixels`, rows top to bottom: RGBA bytes in `colorSpace`, or for nil an
+    /// HDR render, linear Display P3 RGBA half floats. Dolby Vision needs HDR
+    /// pixels with their highlights within about 4.9 (HLG's range above SDR
+    /// white): the encoder adds the metadata to HLG (profile 8.4, what iPhones
+    /// record; players without Dolby Vision show it as HLG). For the SDR
+    /// formats, HDR pixels are tone mapped like the SDR picture in an HDR JPEG.
+    static func encode(_ pixels: Data, width: Int, height: Int, colorSpace: CGColorSpace?, options: Options) throws -> Data {
+        let hdr = colorSpace == nil
         guard width > 0, height > 0, pixels.count == width * height * (hdr ? 8 : 4) else {
             throw PhotoCodec.Failure("The photo for the video arrived incomplete.")
         }
@@ -45,8 +46,7 @@ enum VideoEncoder {
             throw PhotoCodec.Failure("This video size or length isn’t supported.")
         }
         var photo = CIImage(bitmapData: pixels, bytesPerRow: width * (hdr ? 8 : 4), size: CGSize(width: width, height: height),
-                            format: hdr ? .RGBAh : .RGBA8,
-                            colorSpace: hdr ? PhotoCodec.linearSRGB : CGColorSpace(name: CGColorSpace.sRGB)!)
+                            format: hdr ? .RGBAh : .RGBA8, colorSpace: colorSpace ?? PhotoCodec.linearP3)
         if hdr, options.codec != .dolby {
             let peak = PhotoCodec.peak(of: photo, in: photo.extent)
             if peak > 1.01 { photo = PhotoCodec.toneMappedToSDR(photo, headroom: peak) }

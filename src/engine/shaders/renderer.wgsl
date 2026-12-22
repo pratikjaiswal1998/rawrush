@@ -4,6 +4,10 @@
 // survive every step instead of being clamped, and the final pass can write
 // them to an extended-range canvas.
 //
+// Colors: the photo comes in as linear extended sRGB, where a color outside
+// sRGB has a channel below 0. Every step works in linear Display P3 instead,
+// the colors iPhone photos hold, and the picture goes out in Display P3.
+//
 // Coordinates: uv (0,0) is the top-left of the render target, and textures
 // hold their first row at v = 0, so no Y flips are needed (WebGL needed them).
 
@@ -17,7 +21,7 @@ struct Params {
   outMode: i32,       // final pass: 0 SDR, 1 extended (fit into headroom), 2 linear (HDR export), 3 linear fit into headroom (HDR video)
   sharpness: f32,
   headroom: f32,      // outMode 1: brightest value the screen can show (1 = SDR white)
-  pad0: f32,
+  srgbOut: i32,       // outMode 0 and 1: 1 = the canvas is sRGB (a browser without Display P3 ones)
   pad1: f32,
   pad2: f32,
   exposure: f32,
@@ -60,7 +64,20 @@ struct VOut {
   return o;
 }
 
-const LUMA = vec3f(0.2126, 0.7152, 0.0722);
+// Luminance of linear Display P3.
+const LUMA = vec3f(0.2290, 0.6917, 0.0793);
+
+const SRGB_TO_P3 = mat3x3f(
+  0.8224620, 0.0331942, 0.0170826,
+  0.1775380, 0.9668058, 0.0723974,
+  0.0, 0.0, 0.9105199);
+const P3_TO_SRGB = mat3x3f(
+  1.2249402, -0.0420570, -0.0196376,
+  -0.2249402, 1.0420570, -0.0786360,
+  0.0, 0.0, 1.0982736);
+
+// The photo's linear extended sRGB → linear Display P3, clipped to it.
+fn toP3(c: vec3f) -> vec3f { return max(SRGB_TO_P3 * c, vec3f(0.0)); }
 
 fn rgbToHsl(c: vec3f) -> vec3f {
   let maxC = max(c.r, max(c.g, c.b));
@@ -109,7 +126,7 @@ fn hslToRgb(hsl: vec3f) -> vec3f {
 fn hslWeights(hue: f32) -> array<f32, 8> {
   var w = array<f32, 8>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
   var centers = array<f32, 8>(0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 280.0, 320.0);
-  let h = hue * 360.0;
+  let h = fract(hue) * 360.0; // a hue just below red can round up to 1
   for (var i = 0; i < 8; i++) {
     let next = (i + 1) % 8;
     let c0 = centers[i];
@@ -138,7 +155,7 @@ fn keepRange(c: vec3f) -> vec3f {
   return clamp(c, vec3f(0.0), vec3f(1.0));
 }
 
-// The full layer adjustment stack. Input and output are linear.
+// The full layer adjustment stack. Input and output are linear Display P3.
 fn applyLayerAdjustments(colorIn: vec3f) -> vec3f {
   var color = colorIn * exp2(P.exposure);
 
@@ -175,6 +192,10 @@ fn applyLayerAdjustments(colorIn: vec3f) -> vec3f {
     satShift += w[i] * P.hslSat[i / 4u][i % 4u] / 100.0;
     lumShift += w[i] * P.hslLum[i / 4u][i % 4u] / 100.0;
   }
+  // A gray has no hue (rounding gives it a random one): leave its brightness.
+  let unit = g / peak;
+  let chroma = max(unit.r, max(unit.g, unit.b)) - min(unit.r, min(unit.g, unit.b));
+  lumShift *= smoothstep(0.0, 0.04, chroma);
   hsl.x = fract(hsl.x + hueShift);
   hsl.y = clamp(hsl.y + satShift * hsl.y, 0.0, 1.0);
   hsl.z = clamp(hsl.z + lumShift * 0.5, 0.0, 1.0);
@@ -212,7 +233,8 @@ fn rotateUv(uv: vec2f, rot: i32) -> vec2f {
   return uv;
 }
 
-// Linear → sRGB; above 1.0 the curve simply continues (extended sRGB).
+// Linear → encoded, with the curve sRGB and Display P3 share; above 1.0 it
+// simply continues (extended range).
 fn srgbEncode(c: vec3f) -> vec3f {
   let lo = c * 12.92;
   let hi = 1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055;
@@ -241,17 +263,25 @@ fn shapeForOutput(c: vec3f) -> vec3f {
   return c;
 }
 
+// A linear Display P3 color as the output holds it, encoded.
+fn encodeOut(c: vec3f) -> vec3f {
+  var shaped = shapeForOutput(c);
+  if (P.srgbOut != 0) { shaped = max(P3_TO_SRGB * shaped, vec3f(0.0)); }
+  return srgbEncode(shaped);
+}
+
 // Pass 1: global adjustments, original → adjusted (with the rotation).
 @fragment fn adjustMain(v: VOut) -> @location(0) vec4f {
   let c = textureSampleLevel(srcTex, samp, rotateUv(v.uv, P.rotation), 0.0).rgb;
-  return vec4f(applyLayerAdjustments(c), 1.0);
+  return vec4f(applyLayerAdjustments(toP3(c)), 1.0);
 }
 
 // Pass 2+: one Local Look (mask) each; the last one writes the output.
 @fragment fn compositeMain(v: VOut) -> @location(0) vec4f {
   var adjUv = v.uv;
   if (P.directSample != 0) { adjUv = rotateUv(v.uv, P.rotation); }
-  let adjusted = textureSampleLevel(srcTex, samp, adjUv, 0.0).rgb;
+  var adjusted = textureSampleLevel(srcTex, samp, adjUv, 0.0).rgb;
+  if (P.directSample != 0) { adjusted = toP3(adjusted); }
 
   var blended = adjusted;
   if (P.hasMask != 0) {
@@ -261,15 +291,15 @@ fn shapeForOutput(c: vec3f) -> vec3f {
   }
   if (P.finalPass == 0) { return vec4f(blended, 1.0); }
 
-  // Output: sRGB-encoded (extended above 1 for HDR), with the unsharp mask.
-  var outC = srgbEncode(shapeForOutput(blended));
+  // Output: encoded (extended above 1 for HDR), with the unsharp mask.
+  var outC = encodeOut(blended);
   if (P.sharpness > 0.0) {
     let texel = 1.0 / vec2f(textureDimensions(srcTex, 0));
     let sharp = P.sharpness / 100.0 * 1.5;
-    var blur = srgbEncode(shapeForOutput(textureSampleLevel(srcTex, samp, adjUv + vec2f(-texel.x, 0.0), 0.0).rgb));
-    blur += srgbEncode(shapeForOutput(textureSampleLevel(srcTex, samp, adjUv + vec2f(texel.x, 0.0), 0.0).rgb));
-    blur += srgbEncode(shapeForOutput(textureSampleLevel(srcTex, samp, adjUv + vec2f(0.0, -texel.y), 0.0).rgb));
-    blur += srgbEncode(shapeForOutput(textureSampleLevel(srcTex, samp, adjUv + vec2f(0.0, texel.y), 0.0).rgb));
+    var blur = encodeOut(textureSampleLevel(srcTex, samp, adjUv + vec2f(-texel.x, 0.0), 0.0).rgb);
+    blur += encodeOut(textureSampleLevel(srcTex, samp, adjUv + vec2f(texel.x, 0.0), 0.0).rgb);
+    blur += encodeOut(textureSampleLevel(srcTex, samp, adjUv + vec2f(0.0, -texel.y), 0.0).rgb);
+    blur += encodeOut(textureSampleLevel(srcTex, samp, adjUv + vec2f(0.0, texel.y), 0.0).rgb);
     blur *= 0.25;
     outC = outC + (outC - blur) * sharp;
   }
