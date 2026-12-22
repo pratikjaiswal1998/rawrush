@@ -129,7 +129,7 @@ Steps the script runs:
   2. `./macos/build-app.sh --dmg`.
   3. Create a **draft** GitHub release for the tag and attach the DMG, e.g.
      `gh release create vX.Y.Z macos/build/RawRush-X.Y.Z.dmg --draft --title "RawRush X.Y.Z" --notes-file <notes>`
-     and publish it after checking the draft. (v1.0.0 currently exists as a draft.)
+     and publish it after checking the draft.
 - **First launch:** the app is ad-hoc signed and not notarized, so macOS blocks
   it. Users open **System Settings ▸ Privacy & Security ▸ Open Anyway**
   (documented in the README). Notarization would need a Developer ID

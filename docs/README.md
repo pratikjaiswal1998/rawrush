@@ -4,8 +4,8 @@ RawRush is a Mac photo viewer and editor (formerly "RAW Editor"). A React
 editor (WebGPU, or WebGL 2 where WebGPU is missing) runs inside a small native
 Swift app (a `WKWebView`) that also decodes photos with macOS. These pages
 describe how it works. They were written against `main` at commit `2cd070d`
-("Name the app RawRush; masks become Local Looks") and updated for HDR in
-1.1.0.
+("Name the app RawRush; masks become Local Looks") and updated for
+2.0.0.
 
 | Page | What it covers |
 | --- | --- |
@@ -21,6 +21,6 @@ describe how it works. They were written against `main` at commit `2cd070d`
 
 These points are likely to change; check the code:
 
-- **HDR beyond JPEG.** Only JPEG exports can be HDR (gain map). HEIC or AVIF
-  HDR export, and HDR in the video export, may be added.
-- **Version.** Docs describe 1.1.0 (`MAC_VERSION` in `macos/build-app.sh`).
+- **HDR beyond JPEG and video.** HDR exports are JPEG (gain map) and Dolby
+  Vision video. HEIC or AVIF HDR export may be added.
+- **Version.** Docs describe 2.0.0 (`MAC_VERSION` in `macos/build-app.sh`).
