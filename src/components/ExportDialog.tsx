@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { getPipeline } from './Canvas'
 import { downloadBlob, exportImage, type ImageFormat } from '../utils/file-io'
-import { encodeHdrJpeg } from '../raw/native-decode'
+import { encodeHdrJpeg, hdrToSdrCanvas } from '../raw/native-decode'
 import { useHdrStore } from '../state/hdr-store'
 import { exportReelVideo, getReelFileExt, type ReelAspect } from '../utils/video-export'
 
@@ -35,6 +35,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const [reelDuration, setReelDuration] = useState(3)
   const [blurBg, setBlurBg] = useState(true)
   const [keepHdr, setKeepHdr] = useState(true)
+  const [videoOpen, setVideoOpen] = useState(false)
   const [busy, setBusy] = useState<null | 'image' | 'video'>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const previewDebounce = useRef<number | null>(null)
@@ -103,7 +104,17 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const handleDownloadReel = async () => {
     setBusy('video')
     try {
-      const canvas = await renderFullRes()
+      // HDR photos: the same SDR picture as the HDR JPEG, so the video and
+      // the photo match (renderFullRes keeps the HDR brightness and squeezes
+      // the highlights, which looks washed out next to it).
+      const pipeline = getPipeline()
+      let canvas: HTMLCanvasElement | null
+      if (hdrExportReady && pipeline?.renderFullResHdr) {
+        const hdr = await pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation)
+        canvas = await hdrToSdrCanvas(hdr.data, hdr.width, hdr.height)
+      } else {
+        canvas = await renderFullRes()
+      }
       if (!canvas) throw new Error('No image loaded')
       await exportReelVideo(canvas, {
         aspect: reelAspect,
@@ -123,10 +134,15 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
     ? Math.round(rawBytes / 1024 * 0.7)   // PNG compression ~30%
     : Math.round((rawBytes * quality) / 100 / 1024 / 6)
 
+  // The iPhone app: saving the photo comes first, and the video options stay
+  // folded away so its button isn't taken for the photo's.
+  const ios = window.__rawRushApp?.platform === 'ios'
+  const photoLabel = `${exportHdr ? 'HDR ' : ''}${FORMAT_LABEL[format]}`
+
   const videoExt = getReelFileExt().toUpperCase()
 
   return (
-    <div className="export-panel">
+    <div className={`export-panel${ios ? ' export-panel--ios' : ''}`}>
       {/* Live preview */}
       <div className="export-preview">
         {previewUrl ? (
@@ -138,7 +154,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
 
       {/* IMAGE EXPORT */}
       <div className="export-section">
-        <div className="export-section-title">Image</div>
+        <div className="export-section-title">{ios ? 'Photo' : 'Image'}</div>
 
         {/* Format segmented control */}
         <div className="export-format-tabs" role="tablist">
@@ -200,18 +216,31 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
         </div>
 
         <button
-          className="export-btn primary"
+          className="export-btn primary export-save"
           onClick={handleDownloadImage}
           disabled={busy !== null || !originalImage}
         >
-          {busy === 'image' ? 'Rendering…' : `Download ${exportHdr ? 'HDR ' : ''}${FORMAT_LABEL[format]}`}
+          {busy === 'image' ? 'Rendering…' : ios ? `Save photo (${photoLabel})` : `Download ${photoLabel}`}
         </button>
       </div>
 
       {/* VIDEO EXPORT — Reels / Shorts / TikTok */}
       <div className="export-section">
-        <div className="export-section-title">Video / Reel</div>
+        {ios ? (
+          <button
+            className="export-section-toggle"
+            aria-expanded={videoOpen}
+            onClick={() => setVideoOpen(!videoOpen)}
+            disabled={busy !== null}
+          >
+            <span>Make a video</span>
+            <span aria-hidden="true">{videoOpen ? '▾' : '▸'}</span>
+          </button>
+        ) : (
+          <div className="export-section-title">Video / Reel</div>
+        )}
 
+        {(!ios || videoOpen) && (<>
         <div className="export-format-tabs" role="tablist">
           {REEL_ASPECTS.map((a) => (
             <button
@@ -264,8 +293,9 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
           onClick={handleDownloadReel}
           disabled={busy !== null || !originalImage}
         >
-          {busy === 'video' ? 'Recording…' : `Download as ${reelAspect} Video`}
+          {busy === 'video' ? 'Recording…' : ios ? `Save as ${reelAspect} video` : `Download as ${reelAspect} Video`}
         </button>
+        </>)}
       </div>
     </div>
   )

@@ -64,13 +64,32 @@ export async function decodeNatively(file: File, hdr: boolean): Promise<DecodedI
   }
 }
 
-/** Writes an HDR render as a JPEG with a gain map (the Mac app, macOS 15+). */
-export async function encodeHdrJpeg(data: Uint16Array, width: number, height: number, quality: number): Promise<Blob> {
+/**
+ * Writes an HDR render as a JPEG with a gain map (the Mac app on macOS 15+,
+ * the iPhone app). Without `gainMap`, only the SDR picture in it.
+ */
+export async function encodeHdrJpeg(
+  data: Uint16Array, width: number, height: number, quality: number, gainMap = true,
+): Promise<Blob> {
   // An ArrayBuffer body (a Blob one reaches the app empty), copied only if
   // `data` is part of a bigger buffer.
   const whole = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
   const body = (whole ? data.buffer : data.slice().buffer) as ArrayBuffer
-  const res = await fetch(`/__encode-hdr?w=${width}&h=${height}&quality=${quality}`, { method: 'POST', body })
+  const res = await fetch(`/__encode-hdr?w=${width}&h=${height}&quality=${quality}&gainmap=${gainMap ? 1 : 0}`, { method: 'POST', body })
   if (!res.ok) throw new Error((await res.text()) || `encoder answered ${res.status}`)
   return new Blob([await res.arrayBuffer()], { type: 'image/jpeg' })
+}
+
+/**
+ * An HDR render as the SDR picture its HDR JPEG shows (same tone mapping), on
+ * a canvas: a video made from it matches the exported photo.
+ */
+export async function hdrToSdrCanvas(data: Uint16Array, width: number, height: number): Promise<HTMLCanvasElement> {
+  const picture = await createImageBitmap(await encodeHdrJpeg(data, width, height, 1, false))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  canvas.getContext('2d')!.drawImage(picture, 0, 0)
+  picture.close()
+  return canvas
 }

@@ -851,6 +851,34 @@
   color: var(--text-secondary);
 }
 
+/* iPhone: Save photo right at the top. The photo itself is on screen just
+   above the panel, so no second preview pushing the button out of view. */
+.export-panel--ios .export-preview {
+  display: none;
+}
+.export-panel--ios .export-section-title {
+  order: -2;
+}
+.export-panel--ios .export-save {
+  order: -1;
+  min-height: 44px;
+}
+
+/* iPhone: the video section's title, which opens it */
+.export-section-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  margin: -10px 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
 /* Segmented control for format / aspect */
 .export-format-tabs {
   display: flex;

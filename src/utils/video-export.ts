@@ -56,10 +56,67 @@ function pickRecorderMime(): { mimeType: string; ext: string } {
   return { mimeType: '', ext: 'webm' }
 }
 
+// The blurred background is made at this width and scaled up (which hides the
+// low resolution), so the blur costs nothing on a phone.
+const BLUR_WIDTH = 135
+const BLUR_RADIUS = 5 // at BLUR_WIDTH: about a 40 px blur on a 1080-wide video
+const BACKGROUND_DIM = 0.4
+
+/** Draws `source` centered, covering all of `ctx`'s canvas. */
+function drawCover(ctx: CanvasRenderingContext2D, source: HTMLCanvasElement): void {
+  const { width: dw, height: dh } = ctx.canvas
+  const scale = Math.max(dw / source.width, dh / source.height)
+  const w = source.width * scale
+  const h = source.height * scale
+  ctx.drawImage(source, (dw - w) / 2, (dh - h) / 2, w, h)
+}
+
+/** One box blur along rows (step 4) or columns (step = row bytes), edges repeated. */
+function boxBlur(src: Uint8ClampedArray, dst: Uint8ClampedArray, lines: number, lineStep: number, count: number, step: number, r: number): void {
+  const size = 2 * r + 1
+  for (let line = 0; line < lines; line++) {
+    for (let ch = 0; ch < 4; ch++) {
+      const start = line * lineStep + ch
+      const at = (i: number) => src[start + Math.min(count - 1, Math.max(0, i)) * step]
+      let sum = 0
+      for (let i = -r; i <= r; i++) sum += at(i)
+      for (let i = 0; i < count; i++) {
+        dst[start + i * step] = sum / size
+        sum += at(i + r + 1) - at(i - r)
+      }
+    }
+  }
+}
+
+/**
+ * `source` covering a small canvas of the target's shape, blurred. Done on
+ * the pixels because WebKit (the Mac and iPhone apps, Safari) has no canvas
+ * `filter`: it ignores the setting and draws the photo sharp.
+ */
+function blurredCover(source: HTMLCanvasElement, dw: number, dh: number): HTMLCanvasElement {
+  const small = document.createElement('canvas')
+  small.width = BLUR_WIDTH
+  small.height = Math.round((BLUR_WIDTH * dh) / dw)
+  const ctx = small.getContext('2d')!
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  drawCover(ctx, source)
+  const { width, height } = small
+  const image = ctx.getImageData(0, 0, width, height)
+  const other = new Uint8ClampedArray(image.data.length)
+  // Three box blurs each way come close to a Gaussian one.
+  for (let pass = 0; pass < 3; pass++) {
+    boxBlur(image.data, other, height, width * 4, width, 4, BLUR_RADIUS)
+    boxBlur(other, image.data, width, 4, height, width * 4, BLUR_RADIUS)
+  }
+  ctx.putImageData(image, 0, 0)
+  return small
+}
+
 /**
  * Paint the source image into a target canvas sized for the chosen aspect.
  * The source is letterboxed/pillarboxed into the center; the negative space is
- * filled with a blurred, scaled copy of the source (the standard Insta-style
+ * filled with a blurred, darkened copy of the source (the standard Insta-style
  * background fill) or solid black if blurBackground is false.
  */
 function composeReelFrame(
@@ -68,8 +125,6 @@ function composeReelFrame(
   blurBackground: boolean,
 ): void {
   const ctx = dest.getContext('2d')!
-  // Re-assert quality settings — MediaRecorder's captureStream can reset
-  // them on some browsers between frames.
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
   const { width: dw, height: dh } = dest
@@ -78,18 +133,12 @@ function composeReelFrame(
 
   // Background
   if (blurBackground) {
-    ctx.save()
-    ctx.filter = 'blur(40px) brightness(0.6)'
-    // Scale source to cover destination
-    const coverScale = Math.max(dw / sw, dh / sh)
-    const bw = sw * coverScale
-    const bh = sh * coverScale
-    ctx.drawImage(source, (dw - bw) / 2, (dh - bh) / 2, bw, bh)
-    ctx.restore()
+    ctx.drawImage(blurredCover(source, dw, dh), 0, 0, dw, dh)
+    ctx.fillStyle = `rgba(0, 0, 0, ${BACKGROUND_DIM})`
   } else {
     ctx.fillStyle = '#000'
-    ctx.fillRect(0, 0, dw, dh)
   }
+  ctx.fillRect(0, 0, dw, dh)
 
   // Foreground: scale source to fit inside dest (contain, not cover)
   const fitScale = Math.min(dw / sw, dh / sh)
@@ -102,9 +151,9 @@ function composeReelFrame(
  * Encode a still image as a short video file, suitable for Instagram
  * Reels / TikTok / Shorts upload.
  *
- * The target canvas is painted once with the composed frame, then fed
- * into MediaRecorder via captureStream(). Every ~100ms we redraw the
- * same frame so the captured stream keeps advancing — some browsers
+ * The frame is composed once, then drawn on the target canvas, which
+ * feeds MediaRecorder via captureStream(). Every animation frame we redraw
+ * the same frame so the captured stream keeps advancing — some browsers
  * will stop emitting frames on a static canvas otherwise.
  */
 export async function exportReelVideo(
@@ -116,15 +165,12 @@ export async function exportReelVideo(
   const target = document.createElement('canvas')
   target.width = w
   target.height = h
-  // Sharper downscale than the browser default — photo detail survives
-  // the 1:N scale-to-fit better with 'high' quality interpolation.
-  const tctx = target.getContext('2d')
-  if (tctx) {
-    tctx.imageSmoothingEnabled = true
-    tctx.imageSmoothingQuality = 'high'
-  }
-
-  composeReelFrame(target, sourceCanvas, options.blurBackground)
+  const frame = document.createElement('canvas')
+  frame.width = w
+  frame.height = h
+  composeReelFrame(frame, sourceCanvas, options.blurBackground)
+  const tctx = target.getContext('2d')!
+  tctx.drawImage(frame, 0, 0)
 
   const { mimeType, ext } = pickRecorderMime()
   if (!mimeType) {
@@ -157,7 +203,7 @@ export async function exportReelVideo(
   // Without this, some browsers emit a single frame and then go quiet.
   let tickleHandle: number | null = null
   const tickle = () => {
-    composeReelFrame(target, sourceCanvas, options.blurBackground)
+    tctx.drawImage(frame, 0, 0)
     tickleHandle = requestAnimationFrame(tickle)
   }
   tickle()

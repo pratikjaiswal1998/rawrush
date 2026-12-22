@@ -96,7 +96,8 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     /// POST /__decode?name=<file name>&hdr=0|1 with a photo's bytes: answers
     /// its pixels (see PhotoCodec.decode) with the size and HDR facts in
     /// X- headers. POST /__encode-hdr?w=&h=&quality= with linear RGBA half
-    /// floats: answers an HDR JPEG (gain map).
+    /// floats: answers an HDR JPEG (gain map), or with &gainmap=0 only its
+    /// SDR picture.
     private func serveCodec(_ task: WKURLSchemeTask, url: URL) {
         let id = ObjectIdentifier(task)
         running.insert(id)
@@ -126,7 +127,8 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 let (jpeg, hdr) = try PhotoCodec.encodeHDRJPEG(
                     body, width: Int(query["w"] ?? "") ?? 0, height: Int(query["h"] ?? "") ?? 0,
-                    quality: Double(query["quality"] ?? "") ?? 0.92)
+                    quality: Double(query["quality"] ?? "") ?? 0.92,
+                    gainMap: query["gainmap"] != "0")
                 return (jpeg, ["Content-Type": "image/jpeg", "X-HDR": hdr ? "1" : "0"])
             }
             DispatchQueue.main.async {

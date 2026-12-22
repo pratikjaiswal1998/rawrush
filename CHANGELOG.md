@@ -6,6 +6,19 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- iPhone and iPad: the Export tab opens on "Save photo" (without the second
+  preview), and the video options are folded under "Make a video", so a photo isn't exported as a
+  video by mistake.
+
+### Fixed
+
+- Videos have their blurred, darkened background again in the Mac and iPhone
+  apps, where it came out as a sharp second copy of the photo.
+- Videos of HDR photos match the brightness of the exported JPEG instead of
+  looking washed out.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added
