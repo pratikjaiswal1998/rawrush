@@ -3,10 +3,10 @@ import { useEditorStore } from '../state/editor-store'
 import { sliderBar } from '../utils/slider-bar'
 import { getPipeline } from './Canvas'
 import { renderToCanvas } from '../engine/color-space'
+import type { SdrRender } from '../engine/renderer'
 import { canWriteWebP, downloadBlob, exportImage, type ImageFormat } from '../utils/file-io'
-import { encodeVideo, hasNativeVideo, VIDEO_HEADROOM, type VideoCodec } from '../raw/native-decode'
+import { encodeHdrJpeg, encodeVideo, hasNativeVideo, VIDEO_HEADROOM, type VideoCodec } from '../raw/native-decode'
 import { useHdrStore } from '../state/hdr-store'
-import { canRenderHdr, photoJpeg, renderHdr, renderSdr } from '../utils/render-photo'
 import { exportReelVideo, getReelFileExt, targetDims, type ReelAspect } from '../utils/video-export'
 import { clampFraming, fillZoom, FIT, MAX_ZOOM, MIN_ZOOM, placePhoto, type Framing } from '../utils/video-framing'
 import { VideoFramer } from './VideoFramer'
@@ -81,16 +81,36 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
 
   const baseName = fileName ? fileName.replace(/\.[^.]+$/, '') : 'edited'
 
+  const maskLayerAdjustments = () => masks.filter((m) => m.enabled).map((m) => m.adjustments)
+
+  // The full-size picture on demand (SDR: an HDR photo's highlights are
+  // fitted into SDR). Shared by image and video paths.
+  const renderFullRes = async (): Promise<SdrRender | null> => {
+    const pipeline = getPipeline()
+    if (!pipeline || !originalImage) return null
+    return pipeline.renderFullRes(adjustments, maskLayerAdjustments(), rotation, {
+      hdr: hdrDecoded, display: false, headroom: 1,
+    })
+  }
+
   // An HDR JPEG (with a gain map) needs the HDR version of the photo on
   // screen, the WebGPU renderer, and the Mac app on macOS 15 or later.
-  const hdrExportReady = hdrDecoded && !!window.__rawRushApp?.hdrExport && canRenderHdr()
+  const hdrExportReady = hdrDecoded && !!window.__rawRushApp?.hdrExport && !!getPipeline()?.renderFullResHdr
   const exportHdr = format === 'jpeg' && keepHdr && hdrExportReady
 
   const handleDownloadImage = async () => {
     setBusy('image')
     try {
-      if (exportHdr) downloadBlob(await photoJpeg(quality, true), `${baseName}_v1.jpg`)
-      else await exportImage(await renderSdr(), format, quality, baseName)
+      const pipeline = getPipeline()
+      if (exportHdr && pipeline?.renderFullResHdr) {
+        const hdr = await pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation)
+        const blob = await encodeHdrJpeg(hdr, quality / 100)
+        downloadBlob(blob, `${baseName}_v1.jpg`)
+        return
+      }
+      const render = await renderFullRes()
+      if (!render) throw new Error('No image loaded')
+      await exportImage(render, format, quality, baseName)
     } catch (e) {
       alert(`Export failed: ${e instanceof Error ? e.message : e}`)
     } finally {
@@ -107,16 +127,25 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const setFraming = (next: Framing) => setPlaced({ key: placeKey, framing: clampFraming(frameSize, photoSize, next) })
 
   // Dolby Vision is made from an HDR photo's HDR render.
-  const videoHdr = hdrDecoded && hasNativeVideo() && canRenderHdr()
+  const videoHdr = hdrDecoded && hasNativeVideo() && !!getPipeline()?.renderFullResHdr
 
   const codecs: VideoCodec[] = videoHdr ? ['dolby', 'hevc', 'h264'] : ['hevc', 'h264']
   const codec = codecChoice && codecs.includes(codecChoice) ? codecChoice : codecs[0]
+
+  const renderForVideo = async () => {
+    const pipeline = getPipeline()
+    if (videoHdr && pipeline?.renderFullResHdr) {
+      return pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation, codec === 'dolby' ? VIDEO_HEADROOM : undefined)
+    }
+    return renderFullRes()
+  }
 
   const handleDownloadReel = async () => {
     setBusy('video')
     try {
       if (hasNativeVideo()) {
-        const photo = codec === 'dolby' ? await renderHdr(VIDEO_HEADROOM) : await renderSdr()
+        const photo = await renderForVideo()
+        if (!photo) throw new Error('No image loaded')
         const size = { w: photo.width, h: photo.height }
         const frame = targetDims(reelAspect, size)
         const blob = await encodeVideo(photo, {
@@ -126,7 +155,9 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
         downloadBlob(blob, `${baseName}_v1.mp4`)
         return
       }
-      await exportReelVideo(renderToCanvas(await renderSdr()), {
+      const render = await renderFullRes()
+      if (!render) throw new Error('No image loaded')
+      await exportReelVideo(renderToCanvas(render), {
         aspect: reelAspect,
         durationSec: reelDuration,
         blurBackground: blurBg,

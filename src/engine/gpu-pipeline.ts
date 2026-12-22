@@ -187,6 +187,7 @@ export class GpuPipeline implements Renderer {
   }
 
   uploadImage(data: ImagePixels, width: number, height: number): void {
+    const device = this.device
     this.original?.destroy()
     this.destroyWork()
     for (const mask of this.masks) mask.destroy()
@@ -194,11 +195,7 @@ export class GpuPipeline implements Renderer {
     this.last = null
     this.imageWidth = width
     this.imageHeight = height
-    this.original = this.makeOriginal(data, width, height)
-  }
 
-  private makeOriginal(data: ImagePixels, width: number, height: number): GPUTexture {
-    const device = this.device
     const original = device.createTexture({
       size: [width, height],
       format: HALF,
@@ -239,7 +236,7 @@ export class GpuPipeline implements Renderer {
       device.queue.submit([encoder.finish()])
       staging.destroy() // freed once the submitted work is done
     }
-    return original
+    this.original = original
   }
 
   updateMaskLayers(layers: Uint8Array[]): void {
@@ -276,7 +273,7 @@ export class GpuPipeline implements Renderer {
     const showHdr = hdr.hdr && hdr.display && this.hdrDisplay
     this.configure(showHdr ? 'hdr' : 'sdr')
     const encoder = this.device.createCommandEncoder()
-    this.encodeFrame(encoder, this.original, this.last, {
+    this.encodeFrame(encoder, this.last, {
       outMode: hdr.hdr ? OUT_EXTENDED : OUT_SDR,
       headroom: showHdr ? Math.max(1, hdr.headroom) : 1,
     }, this.context.getCurrentTexture().createView(), HALF)
@@ -288,15 +285,13 @@ export class GpuPipeline implements Renderer {
     maskLayerAdjustments: MaskAdjustments[],
     rotation: number = 0,
     hdr: HdrOptions = SDR,
-    source?: { data: ImagePixels; width: number; height: number },
   ): Promise<SdrRender> {
     const { width, height } = this.outputSize(rotation)
-    const other = source && this.makeOriginal(source.data, source.width, source.height)
     const bytes = await this.renderToBytes(
       { adjustments, maskLayerAdjustments, rotation, showOriginal: false, hdr },
       { outMode: hdr.hdr ? OUT_EXTENDED : OUT_SDR, headroom: 1 },
-      width, height, BYTES, other,
-    ).finally(() => other?.destroy())
+      width, height, BYTES,
+    )
     return { data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer), width, height, colorSpace: this.colorSpace }
   }
 
@@ -372,17 +367,16 @@ export class GpuPipeline implements Renderer {
       : { width: this.imageWidth, height: this.imageHeight }
   }
 
-  // Renders a frame (of the image on screen, or `original`) into a new
-  // texture and reads it back, rows top to bottom without padding.
+  // Renders a frame into a new texture and reads it back, rows top to bottom
+  // without padding.
   private async renderToBytes(
     frame: Frame,
     output: { outMode: number; headroom: number },
     width: number,
     height: number,
     format: GPUTextureFormat,
-    original = this.original,
   ): Promise<Uint8Array> {
-    if (!original) throw new Error('No image loaded')
+    if (!this.original) throw new Error('No image loaded')
     const device = this.device
     const bytesPerPixel = format === HALF ? 8 : 4
     const target = device.createTexture({
@@ -393,7 +387,7 @@ export class GpuPipeline implements Renderer {
     const bytesPerRow = Math.ceil((width * bytesPerPixel) / 256) * 256
     const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
     const encoder = device.createCommandEncoder()
-    this.encodeFrame(encoder, original, frame, output, target.createView(), format)
+    this.encodeFrame(encoder, frame, output, target.createView(), format)
     encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow }, [width, height])
     device.queue.submit([encoder.finish()])
     try {
@@ -416,12 +410,12 @@ export class GpuPipeline implements Renderer {
   // writes `target`. Mirrors RenderPipeline.render in pipeline.ts.
   private encodeFrame(
     encoder: GPUCommandEncoder,
-    original: GPUTexture,
     frame: Frame,
     output: { outMode: number; headroom: number },
     target: GPUTextureView,
     format: GPUTextureFormat,
   ): void {
+    const original = this.original!
     const rotation = steps(frame.rotation)
     // Linear renders (HDR exports, the histogram) are always Display P3.
     const srgbOut = this.colorSpace === 'srgb' && output.outMode < OUT_LINEAR ? 1 : 0

@@ -98,14 +98,10 @@ export function encodePhoto(photo: SdrRender, format: 'jpeg' | 'png', quality: n
   return encode('/__encode', { w: width, h: height, space: colorSpace, format, quality, details: shownDetails }, bodyOf(data), `image/${format}`)
 }
 
-/** Writes a JPEG of `sdr` with a gain map that turns it into `hdr`, the same
- *  picture in HDR, and with the photo's details (the Mac app on macOS 15+, the
- *  iPhone app). `quality` is 0 to 1. */
-export function encodeHdrJpeg(hdr: HdrRender, sdr: SdrRender, quality: number): Promise<Blob> {
-  const body = new Uint8Array(hdr.data.byteLength + sdr.data.byteLength)
-  body.set(new Uint8Array(hdr.data.buffer, hdr.data.byteOffset, hdr.data.byteLength))
-  body.set(sdr.data, hdr.data.byteLength)
-  return encode('/__encode-hdr', { w: hdr.width, h: hdr.height, space: sdr.colorSpace, quality, details: shownDetails }, body.buffer, 'image/jpeg')
+/** Writes an HDR render as a JPEG with a gain map, with the photo's details
+ *  (the Mac app on macOS 15+, the iPhone app). `quality` is 0 to 1. */
+export function encodeHdrJpeg({ data, width, height }: HdrRender, quality: number): Promise<Blob> {
+  return encode('/__encode-hdr', { w: width, h: height, quality, details: shownDetails }, bodyOf(data), 'image/jpeg')
 }
 
 /** How far above SDR white an HLG (Dolby Vision) video goes: 1000 / 203 nits. */
@@ -119,7 +115,8 @@ export const hasNativeVideo = (): boolean => !!window.__rawRushApp?.video
 
 /**
  * Makes a video of the photo with the app (apple/Shared/VideoEncoder.swift).
- * `photo`: for Dolby Vision an HDR render within VIDEO_HEADROOM, else an SDR
+ * `photo`: an HDR render, for Dolby Vision within VIDEO_HEADROOM (the app tone
+ * maps it for the SDR formats, like the SDR picture in an HDR JPEG), or an SDR
  * one. `rect` is the photo's place in the video's frame, in its pixels from
  * the top left.
  */

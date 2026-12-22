@@ -206,4 +206,4 @@ HDR needs the Mac app (for the decode) and WebGPU (for the display).
 - **Badge.** The top-left of the photo says HDR or SDR, and "SDR display" when
   an HDR photo is on a screen that can't show it. Its tooltip says why.
 - **Export.** See [export.md](export.md): an HDR JPEG with a gain map, or an
-  SDR file made from the photo's SDR version.
+  SDR file with the highlights fitted into SDR.

@@ -1,5 +1,8 @@
+import { getPipeline } from '../components/Canvas'
+import { encodeHdrJpeg } from '../raw/native-decode'
 import { useEditorStore } from '../state/editor-store'
-import { canRenderHdr, photoJpeg } from './render-photo'
+import { useHdrStore } from '../state/hdr-store'
+import { encodeImage } from './file-io'
 
 /** The Mac app can show the macOS share menu (AirDrop, Messages, Mail…). */
 export const canShare = (): boolean => !!window.__rawRushApp?.share
@@ -10,8 +13,18 @@ export const canShare = (): boolean => !!window.__rawRushApp?.share
  * gain map when the photo on screen is HDR (like the HDR export).
  */
 export async function sharePhoto(anchor: DOMRect): Promise<void> {
-  const { fileName } = useEditorStore.getState()
-  const jpeg = await photoJpeg(92, canRenderHdr() && !!window.__rawRushApp?.hdrExport)
+  const pipeline = getPipeline()
+  const { originalImage, adjustments, masks, rotation, fileName } = useEditorStore.getState()
+  if (!pipeline || !originalImage) throw new Error('No photo is open.')
+  const looks = masks.filter((m) => m.enabled).map((m) => m.adjustments)
+  const hdr = useHdrStore.getState().decoded
+  let jpeg: Blob
+  if (hdr && window.__rawRushApp?.hdrExport && pipeline.renderFullResHdr) {
+    jpeg = await encodeHdrJpeg(await pipeline.renderFullResHdr(adjustments, looks, rotation), 0.92)
+  } else {
+    const render = await pipeline.renderFullRes(adjustments, looks, rotation, { hdr, display: false, headroom: 1 })
+    jpeg = await encodeImage(render, 'jpeg', 92)
+  }
   const query = new URLSearchParams({
     name: `${fileName ? fileName.replace(/\.[^.]+$/, '') : 'Photo'}.jpg`,
     x: String(anchor.left),

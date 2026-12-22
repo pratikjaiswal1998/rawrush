@@ -29,11 +29,12 @@ enum VideoEncoder {
     static let frameRate: Int32 = 30
     private static let bitRate = 25_000_000
 
-    /// `pixels`, rows top to bottom: for Dolby Vision (`colorSpace` nil) an HDR
-    /// render, linear Display P3 RGBA half floats with highlights within about
-    /// 4.9 (HLG's range above SDR white), else RGBA bytes in `colorSpace`. The
-    /// encoder adds the Dolby Vision metadata to HLG (profile 8.4, what iPhones
-    /// record; players without Dolby Vision show it as HLG).
+    /// `pixels`, rows top to bottom: RGBA bytes in `colorSpace`, or for nil an
+    /// HDR render, linear Display P3 RGBA half floats. Dolby Vision needs HDR
+    /// pixels with their highlights within about 4.9 (HLG's range above SDR
+    /// white): the encoder adds the metadata to HLG (profile 8.4, what iPhones
+    /// record; players without Dolby Vision show it as HLG). For the SDR
+    /// formats, HDR pixels are tone mapped like the SDR picture in an HDR JPEG.
     static func encode(_ pixels: Data, width: Int, height: Int, colorSpace: CGColorSpace?, options: Options) throws -> Data {
         let hdr = colorSpace == nil
         guard width > 0, height > 0, pixels.count == width * height * (hdr ? 8 : 4) else {
@@ -41,11 +42,15 @@ enum VideoEncoder {
         }
         guard options.width > 0, options.height > 0, options.width <= 4096, options.height <= 4096,
               options.seconds >= 1, options.seconds <= 60, options.photoWidth >= 1, options.photoWidth <= 65536,
-              options.photoX.isFinite, options.photoY.isFinite, hdr == (options.codec == .dolby) else {
+              options.photoX.isFinite, options.photoY.isFinite, hdr || options.codec != .dolby else {
             throw PhotoCodec.Failure("This video size or length isn’t supported.")
         }
-        let photo = CIImage(bitmapData: pixels, bytesPerRow: width * (hdr ? 8 : 4), size: CGSize(width: width, height: height),
+        var photo = CIImage(bitmapData: pixels, bytesPerRow: width * (hdr ? 8 : 4), size: CGSize(width: width, height: height),
                             format: hdr ? .RGBAh : .RGBA8, colorSpace: colorSpace ?? PhotoCodec.linearP3)
+        if hdr, options.codec != .dolby {
+            let peak = PhotoCodec.peak(of: photo, in: photo.extent)
+            if peak > 1.01 { photo = PhotoCodec.toneMappedToSDR(photo, headroom: peak) }
+        }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("RawRush-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: file) }
         try write(compose(photo, options), options: options, to: file)

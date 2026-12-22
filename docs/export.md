@@ -5,19 +5,13 @@ full resolution first, then encode.
 
 ## Full-resolution render
 
-`src/utils/render-photo.ts` renders the photo on screen with its edits, for
-every export and for Share:
-
-- `renderSdr`: Display P3 bytes (sRGB in a browser without Display P3 canvases).
-  While the photo shows in HDR, its SDR version is decoded and rendered instead,
-  so an SDR export looks as the photo does with HDR off.
-- `renderHdr`: linear Display P3 half floats, highlights above 1.
-- `photoJpeg`: a JPEG, from one or both.
-
-Both call the renderer's `renderFullRes` / `renderFullResHdr`, which run the
-same passes as the screen (adjust, then one composite pass per enabled Look) at
-the decoded image's size, turned for a 90° or 270° rotation, with the stored
-mask rasters. They're not capped to 4096 px like the screen canvas.
+Exports and Share call the renderer's `renderFullRes` (Display P3 bytes, or
+sRGB in a browser without Display P3 canvases; an HDR photo's highlights are
+fitted into SDR) or `renderFullResHdr` (linear Display P3 half floats,
+highlights above 1). They run the same passes as the screen (adjust, then one
+composite pass per enabled Look) at the decoded image's size, turned for a 90°
+or 270° rotation, with the stored mask rasters. They're not capped to 4096 px
+like the screen canvas.
 
 - **WebGPU** (`GpuPipeline`): renders into a new texture and reads it back.
 - **WebGL** (`RenderPipeline`): creates a new offscreen canvas and WebGL
@@ -36,15 +30,19 @@ When the photo on screen is its HDR version (see
 map)** option, on by default. It needs WebGPU and the Mac app on macOS 15 or
 later.
 
-1. `photoJpeg` renders the photo twice, in HDR and in SDR.
-2. `encodeHdrJpeg` (`src/raw/native-decode.ts`) POSTs both to the app's
-   `/__encode-hdr`. `PhotoCodec.encodeHDRJPEG` writes the SDR picture as a
-   Display P3 JPEG with an ISO gain map that turns it into the HDR one (Core
-   Image's `hdrImage` option).
+1. `renderFullResHdr` renders the photo in HDR.
+2. `encodeHdrJpeg` (`src/raw/native-decode.ts`) POSTs it to the app's
+   `/__encode-hdr`. `PhotoCodec.encodeHDRJPEG` tone maps it to SDR
+   (`CIToneMapHeadroom`) and writes that as a Display P3 JPEG with an ISO gain
+   map that brings the HDR picture back (Core Image's `hdrImage` option).
 3. The JPEG is saved like any other export. Apps that don't know gain maps
-   show the SDR picture, just as an SDR export looks (tone mapping the HDR
-   render instead made it up to 40% darker); Photos and other HDR-aware apps
-   show the highlights.
+   show the tone mapped picture; Photos and other HDR-aware apps show the
+   highlights.
+
+The SDR picture must come from the HDR render, although it's darker than the
+photo with HDR off. Made from the photo's SDR version, an edit that brightens
+the photo clips a bright sky to white in it, and the gain map holds only
+brightness, so the sky's color is lost in HDR too.
 
 ## Image export (`src/utils/file-io.ts`)
 
@@ -111,7 +109,7 @@ Turns the still into a short clip, for reels or stories.
   AVAssetWriter. An HDR photo is rendered linear with highlights fitted into
   HLG's range (`VIDEO_HEADROOM`, 4.9 × SDR white) and becomes 10-bit HLG
   BT.2020; VideoToolbox adds the Dolby Vision metadata (profile 8.4). H.265
-  and H.264 are 8-bit BT.709, made from `renderSdr`.
+  and H.264 are 8-bit BT.709; an HDR photo is tone mapped for them.
 - **In a browser** the rest of this list applies.
 - Pipeline: draw the composed frame on a canvas, `captureStream(24)`, record with
   `MediaRecorder` at 20 Mbps, redrawing every animation frame so the stream

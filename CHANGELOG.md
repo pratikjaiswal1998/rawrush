@@ -57,8 +57,6 @@ Notable changes to RawRush. The format follows
   strongest reds, oranges and greens came out duller than in Photos.
 - Exported and shared photos keep the original's details in the Mac and iPhone
   apps: capture date, camera, lens, exposure, location, caption and credit.
-- An HDR photo exported or shared with HDR no longer looks darker in apps that
-  can't show HDR, and its SDR exports and videos look as it does with HDR off.
 - HSL luminance leaves grays alone: the Red slider also changed every pure
   gray, white and black.
 - Videos have their blurred, darkened background again in the Mac and iPhone

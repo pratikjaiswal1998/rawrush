@@ -23,7 +23,7 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
     macOS can't decode it. See [image-pipeline.md](image-pipeline.md).
   - `/__encode?w=&h=&space=&format=jpeg|png&quality=&details=`: RGBA bytes in,
     a JPEG or PNG with the photo's details out. See [export.md](export.md).
-  - `/__encode-hdr?w=&h=&space=&quality=&details=`: the photo in HDR and in SDR
+  - `/__encode-hdr?w=&h=&quality=&details=`: the HDR render
     in, a JPEG with a gain map out (macOS 15+).
   - `/__encode-video?…`: the photo in, a video out.
   - `/__share?name=&x=&y=&w=&h=`: a JPEG in; saved to a temporary file
