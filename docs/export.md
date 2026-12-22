@@ -78,11 +78,16 @@ Turns the still into a short clip, for reels or stories.
 - Duration 3–10 s (default 3). Optional blurred background fills the letterbox
   area (`composeReelFrame`); off gives black. The blur is done on the pixels of
   a small canvas (`blurredCover`), since WebKit has no canvas `filter`.
-- HDR photos: the frame is the SDR picture of the HDR JPEG (`hdrToSdrCanvas`,
-  `/__encode-hdr` with `gainmap=0`), so the video matches the exported photo.
-  Where the app can't write HDR it's the SDR render, as for a PNG.
 - In the iPhone app these options are folded under "Make a video", below
   "Save photo".
+- **In the apps** (`__rawRushApp.video`) the page POSTs the full-size render to
+  `/__encode-video` and `VideoEncoder` (`apple/Shared/VideoEncoder.swift`)
+  composes the frame with Core Image and encodes 30 fps H.265 in an MP4 with
+  AVAssetWriter. An HDR photo is rendered linear with highlights fitted into
+  HLG's range (`VIDEO_HEADROOM`, 4.9 × SDR white) and becomes 10-bit HLG
+  BT.2020; VideoToolbox adds the Dolby Vision metadata (profile 8.4). An SDR
+  photo, or an HDR one with the HDR button off, is 8-bit BT.709.
+- **In a browser** the rest of this list applies.
 - Pipeline: draw the composed frame on a canvas, `captureStream(24)`, record with
   `MediaRecorder` at 20 Mbps, redrawing every animation frame so the stream
   keeps advancing. Chunks every 100 ms.

@@ -14,7 +14,7 @@ struct Params {
   directSample: i32,  // 1: the source is the original (needs rotation)
   finalPass: i32,     // 0: write linear for the next pass
   hdr: i32,           // 1: keep values above 1.0
-  outMode: i32,       // final pass: 0 SDR, 1 extended (fit into headroom), 2 linear (HDR export)
+  outMode: i32,       // final pass: 0 SDR, 1 extended (fit into headroom), 2 linear (HDR export), 3 linear fit into headroom (HDR video)
   sharpness: f32,
   headroom: f32,      // outMode 1: brightest value the screen can show (1 = SDR white)
   pad0: f32,
@@ -237,7 +237,7 @@ fn fitHeadroom(c: vec3f) -> vec3f {
 }
 
 fn shapeForOutput(c: vec3f) -> vec3f {
-  if (P.outMode == 1) { return fitHeadroom(c); }
+  if (P.outMode == 1 || P.outMode == 3) { return fitHeadroom(c); }
   return c;
 }
 
@@ -275,6 +275,6 @@ fn shapeForOutput(c: vec3f) -> vec3f {
   }
   if (P.outMode == 0) { return vec4f(clamp(outC, vec3f(0.0), vec3f(1.0)), 1.0); }
   outC = max(outC, vec3f(0.0));
-  if (P.outMode == 2) { return vec4f(srgbDecode(outC), 1.0); }
+  if (P.outMode >= 2) { return vec4f(srgbDecode(outC), 1.0); }
   return vec4f(outC, 1.0);
 }

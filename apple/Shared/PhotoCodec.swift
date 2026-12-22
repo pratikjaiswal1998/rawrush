@@ -188,8 +188,7 @@ enum PhotoCodec {
     /// (tone mapped by macOS), plus the gain map that brings back the HDR
     /// highlights in Photos and other HDR-aware apps. Returns whether the
     /// gain map was written (a render with nothing above SDR white gets none).
-    /// Without `gainMap` it's the SDR picture alone (video frames).
-    static func encodeHDRJPEG(_ pixels: Data, width: Int, height: Int, quality: Double, gainMap: Bool = true) throws -> (Data, Bool) {
+    static func encodeHDRJPEG(_ pixels: Data, width: Int, height: Int, quality: Double) throws -> (Data, Bool) {
         guard #available(macOS 15, iOS 18, *) else { throw Failure("Saving HDR photos needs macOS 15 or iOS 18 or later.") }
         guard width > 0, height > 0, pixels.count == width * height * 8 else { throw Failure("The HDR render arrived incomplete.") }
         let linear = CIImage(bitmapData: pixels, bytesPerRow: width * 8, size: CGSize(width: width, height: height),
@@ -211,12 +210,12 @@ enum PhotoCodec {
             toneMap.targetHeadroom = 1
             guard let mapped = toneMap.outputImage else { throw Failure("RawRush couldn’t make the SDR version.") }
             sdr = mapped
-            if gainMap { options[.hdrImage] = hdr }
+            options[.hdrImage] = hdr
         }
         guard let jpeg = context.jpegRepresentation(of: sdr, colorSpace: sRGB, options: options) else {
             throw Failure("RawRush couldn’t write the JPEG.")
         }
-        return (jpeg, isHDR && gainMap)
+        return (jpeg, isHDR)
     }
 }
 

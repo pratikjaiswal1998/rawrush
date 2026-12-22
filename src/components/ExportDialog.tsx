@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { getPipeline } from './Canvas'
 import { downloadBlob, exportImage, type ImageFormat } from '../utils/file-io'
-import { encodeHdrJpeg, hdrToSdrCanvas } from '../raw/native-decode'
+import { encodeHdrJpeg, encodeVideo, hasNativeVideo, VIDEO_HEADROOM } from '../raw/native-decode'
 import { useHdrStore } from '../state/hdr-store'
-import { exportReelVideo, getReelFileExt, type ReelAspect } from '../utils/video-export'
+import { exportReelVideo, getReelFileExt, targetDims, type ReelAspect } from '../utils/video-export'
 
 const FORMAT_LABEL: Record<ImageFormat, string> = {
   jpeg: 'JPEG',
@@ -101,20 +101,38 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
     }
   }
 
+  // The app encodes HDR photos as Dolby Vision, from their HDR render.
+  const videoHdr = hdrDecoded && hasNativeVideo() && !!getPipeline()?.renderFullResHdr
+
+  const renderForVideo = async () => {
+    const pipeline = getPipeline()
+    if (videoHdr && pipeline?.renderFullResHdr) {
+      return pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation, VIDEO_HEADROOM)
+    }
+    const canvas = await renderFullRes()
+    if (!canvas) return null
+    // A WebGL canvas can't be read back directly: copy it to a 2D one.
+    const { width, height } = canvas
+    const copy = document.createElement('canvas')
+    copy.width = width
+    copy.height = height
+    const ctx = copy.getContext('2d')!
+    ctx.drawImage(canvas, 0, 0)
+    return { data: ctx.getImageData(0, 0, width, height).data, width, height }
+  }
+
   const handleDownloadReel = async () => {
     setBusy('video')
     try {
-      // HDR photos: the same SDR picture as the HDR JPEG, so the video and
-      // the photo match (renderFullRes keeps the HDR brightness and squeezes
-      // the highlights, which looks washed out next to it).
-      const pipeline = getPipeline()
-      let canvas: HTMLCanvasElement | null
-      if (hdrExportReady && pipeline?.renderFullResHdr) {
-        const hdr = await pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation)
-        canvas = await hdrToSdrCanvas(hdr.data, hdr.width, hdr.height)
-      } else {
-        canvas = await renderFullRes()
+      if (hasNativeVideo()) {
+        const photo = await renderForVideo()
+        if (!photo) throw new Error('No image loaded')
+        const { w, h } = targetDims(reelAspect, { w: photo.width, h: photo.height })
+        const blob = await encodeVideo(photo, { width: w, height: h, seconds: reelDuration, blur: blurBg })
+        downloadBlob(blob, `${baseName}_v1.mp4`)
+        return
       }
+      const canvas = await renderFullRes()
       if (!canvas) throw new Error('No image loaded')
       await exportReelVideo(canvas, {
         aspect: reelAspect,
@@ -139,7 +157,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const ios = window.__rawRushApp?.platform === 'ios'
   const photoLabel = `${exportHdr ? 'HDR ' : ''}${FORMAT_LABEL[format]}`
 
-  const videoExt = getReelFileExt().toUpperCase()
+  const videoFormat = videoHdr ? 'Dolby Vision HDR (H.265)' : hasNativeVideo() ? 'H.265' : getReelFileExt().toUpperCase()
 
   return (
     <div className={`export-panel${ios ? ' export-panel--ios' : ''}`}>
@@ -285,7 +303,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
         </label>
 
         <div className="export-hint">
-          Exports as <strong>{videoExt}</strong>. Works on phones and Insta/TikTok upload.
+          Exports as <strong>{videoFormat}</strong>. Works on phones and Insta/TikTok upload.
         </div>
 
         <button
@@ -293,7 +311,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
           onClick={handleDownloadReel}
           disabled={busy !== null || !originalImage}
         >
-          {busy === 'video' ? 'Recording…' : ios ? `Save as ${reelAspect} video` : `Download as ${reelAspect} Video`}
+          {busy === 'video' ? 'Making the video…' : ios ? `Save as ${reelAspect} video` : `Download as ${reelAspect} Video`}
         </button>
         </>)}
       </div>

@@ -64,32 +64,40 @@ export async function decodeNatively(file: File, hdr: boolean): Promise<DecodedI
   }
 }
 
-/**
- * Writes an HDR render as a JPEG with a gain map (the Mac app on macOS 15+,
- * the iPhone app). Without `gainMap`, only the SDR picture in it.
- */
-export async function encodeHdrJpeg(
-  data: Uint16Array, width: number, height: number, quality: number, gainMap = true,
-): Promise<Blob> {
-  // An ArrayBuffer body (a Blob one reaches the app empty), copied only if
-  // `data` is part of a bigger buffer.
+// An ArrayBuffer body (a Blob one reaches the app empty), copied only if
+// `data` is part of a bigger buffer.
+function bodyOf(data: Uint16Array | Uint8ClampedArray): ArrayBuffer {
   const whole = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
-  const body = (whole ? data.buffer : data.slice().buffer) as ArrayBuffer
-  const res = await fetch(`/__encode-hdr?w=${width}&h=${height}&quality=${quality}&gainmap=${gainMap ? 1 : 0}`, { method: 'POST', body })
+  return (whole ? data.buffer : data.slice().buffer) as ArrayBuffer
+}
+
+/** Writes an HDR render as a JPEG with a gain map (the Mac app on macOS 15+, the iPhone app). */
+export async function encodeHdrJpeg(data: Uint16Array, width: number, height: number, quality: number): Promise<Blob> {
+  const res = await fetch(`/__encode-hdr?w=${width}&h=${height}&quality=${quality}`, { method: 'POST', body: bodyOf(data) })
   if (!res.ok) throw new Error((await res.text()) || `encoder answered ${res.status}`)
   return new Blob([await res.arrayBuffer()], { type: 'image/jpeg' })
 }
 
+/** How far above SDR white an HLG (Dolby Vision) video goes: 1000 / 203 nits. */
+export const VIDEO_HEADROOM = 4.9
+
+/** The apps encode videos themselves: H.265, in Dolby Vision for HDR photos. */
+export const hasNativeVideo = (): boolean => !!window.__rawRushApp?.video
+
 /**
- * An HDR render as the SDR picture its HDR JPEG shows (same tone mapping), on
- * a canvas: a video made from it matches the exported photo.
+ * Makes a video of the photo with the app (apple/Shared/VideoEncoder.swift).
+ * `data`: linear half floats up to VIDEO_HEADROOM for an HDR (Dolby Vision)
+ * video, sRGB bytes for an SDR one.
  */
-export async function hdrToSdrCanvas(data: Uint16Array, width: number, height: number): Promise<HTMLCanvasElement> {
-  const picture = await createImageBitmap(await encodeHdrJpeg(data, width, height, 1, false))
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  canvas.getContext('2d')!.drawImage(picture, 0, 0)
-  picture.close()
-  return canvas
+export async function encodeVideo(
+  photo: { data: Uint16Array | Uint8ClampedArray; width: number; height: number },
+  video: { width: number; height: number; seconds: number; blur: boolean },
+): Promise<Blob> {
+  const query = new URLSearchParams({
+    w: String(photo.width), h: String(photo.height), hdr: photo.data instanceof Uint16Array ? '1' : '0',
+    vw: String(video.width), vh: String(video.height), seconds: String(video.seconds), blur: video.blur ? '1' : '0',
+  })
+  const res = await fetch(`/__encode-video?${query}`, { method: 'POST', body: bodyOf(photo.data) })
+  if (!res.ok) throw new Error((await res.text()) || `encoder answered ${res.status}`)
+  return new Blob([await res.arrayBuffer()], { type: 'video/mp4' })
 }

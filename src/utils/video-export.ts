@@ -18,7 +18,7 @@ const BASE_ASPECT: Record<ReelAspect, { w: number; h: number }> = {
   '4:5':  { w: 1080, h: 1350 }, // Instagram feed portrait
 }
 
-function targetDims(aspect: ReelAspect, src: { w: number; h: number }): { w: number; h: number } {
+export function targetDims(aspect: ReelAspect, src: { w: number; h: number }): { w: number; h: number } {
   const base = BASE_ASPECT[aspect]
   // Scale the target up if the source has more than ~1.33x linear resolution
   // to spare (fit-scale of the source). Max 1440-wide to keep file size sane.
