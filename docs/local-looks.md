@@ -21,8 +21,8 @@ MaskShape { type, x, y, width, height, rotation, feather }
   with default adjustments (all zero). IDs are `mask_<timestamp>`.
 - Store actions: `addMask`, `removeMask`, `duplicateMask` (offset by 0.05),
   `clearAllMasks`, `toggleMaskInvert`, `toggleMaskEnabled`, `updateMaskShape`,
-  `updateMaskAdjustment`, `setActiveMask`. Add/remove/duplicate/clear push undo
-  history.
+  `updateMaskAdjustment`, `setActiveMask`. Undo takes back all of them except
+  choosing a Look (see [State](architecture.md#state)).
 
 ## From shape to pixels
 

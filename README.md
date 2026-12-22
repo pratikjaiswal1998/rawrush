@@ -39,7 +39,7 @@ presets are small files in **Documents › RawRush presets**.
 
 ### Save it your way, photo or video
 
-Pick JPEG, PNG or WebP with one click and a quality slider, or save the photo as
+Pick JPEG or PNG with one click and a quality slider, or save the photo as
 a short video in 9:16, 4:5 or 1:1, ready to post as a reel or story. Or press
 Share to send the edited photo with AirDrop, Messages or Mail, or add it to
 Photos, straight from the Mac's share menu.
@@ -96,7 +96,7 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 - Live histogram
 - Image rotation
 - Before/after comparison (long press)
-- Export to JPEG, PNG or WebP with quality control
+- Export to JPEG or PNG with quality control
 - Recent files with saved edit settings
 
 ## iPhone and iPad (in development)
