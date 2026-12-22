@@ -45,7 +45,7 @@ interface Window {
 interface Window {
   // What the native app offers (macos/main.swift, ios/RawRush): pick = its own photo picker (iPhone);
   // startInViewer = launched to open photos from Finder (Mac).
-  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean; pick?: boolean; platform?: 'mac' | 'ios'; startInViewer?: boolean }
+  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean; video?: boolean; pick?: boolean; platform?: 'mac' | 'ios'; startInViewer?: boolean }
   __rawRushScreenInfo?: { headroom: number }
   __rawRushGpuError?: string
   // Test runs (--snapshot) only: the editor state for --eval scripts (main.tsx).

@@ -22,6 +22,7 @@ const PARAMS_BYTES = 208
 const OUT_SDR = 0       // clamped to [0, 1], as the WebGL renderer always did
 const OUT_EXTENDED = 1  // HDR, highlights fitted into the headroom
 const OUT_LINEAR = 2    // HDR export: linear, nothing clamped above
+const OUT_LINEAR_FIT = 3 // linear, highlights fitted into the headroom (HDR video)
 
 interface Frame {
   adjustments: GlobalAdjustments
@@ -293,11 +294,12 @@ export class GpuPipeline implements Renderer {
     adjustments: GlobalAdjustments,
     maskLayerAdjustments: MaskAdjustments[],
     rotation: number = 0,
+    headroom?: number,
   ): Promise<HdrRender> {
     const { width, height } = this.outputSize(rotation)
     const bytes = await this.renderToBytes(
       { adjustments, maskLayerAdjustments, rotation, showOriginal: false, hdr: { hdr: true, display: false, headroom: 1 } },
-      { outMode: OUT_LINEAR, headroom: 1 },
+      headroom ? { outMode: OUT_LINEAR_FIT, headroom } : { outMode: OUT_LINEAR, headroom: 1 },
       width, height, HALF,
     )
     return { data: new Uint16Array(bytes.buffer as ArrayBuffer), width, height }

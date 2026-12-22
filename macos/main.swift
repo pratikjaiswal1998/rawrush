@@ -286,7 +286,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         // far above SDR white the window's screen can show (src/state/hdr-store.ts).
         let headroom = (window.screen ?? NSScreen.main)?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
         webView.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, startInViewer: \(startInViewer)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
+            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, video: true, startInViewer: \(startInViewer)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
                 + (CommandLine.arguments.contains("--snapshot") ? " window.__rawRushTest = true;" : ""),
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in

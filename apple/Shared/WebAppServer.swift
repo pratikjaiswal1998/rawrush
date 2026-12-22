@@ -48,7 +48,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url else { return }
         let path = url.path
-        if task.request.httpMethod == "POST", path == "/__decode" || path == "/__encode-hdr" {
+        if task.request.httpMethod == "POST", ["/__decode", "/__encode-hdr", "/__encode-video"].contains(path) {
             serveCodec(task, url: url)
             return
         }
@@ -96,7 +96,10 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     /// POST /__decode?name=<file name>&hdr=0|1 with a photo's bytes: answers
     /// its pixels (see PhotoCodec.decode) with the size and HDR facts in
     /// X- headers. POST /__encode-hdr?w=&h=&quality= with linear RGBA half
-    /// floats: answers an HDR JPEG (gain map).
+    /// floats: answers an HDR JPEG (gain map). POST
+    /// /__encode-video?w=&h=&hdr=0|1&codec=dolby|hevc|h264&vw=&vh=&px=&py=&pw=
+    /// &seconds=&blur=0|1 with the photo's pixels: answers a video (see
+    /// VideoEncoder).
     private func serveCodec(_ task: WKURLSchemeTask, url: URL) {
         let id = ObjectIdentifier(task)
         running.insert(id)
@@ -123,6 +126,19 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
                         "X-Width": "\(d.width)", "X-Height": "\(d.height)", "X-Orientation": "\(d.orientation)",
                         "X-HDR-Available": d.hdrAvailable ? "1" : "0", "X-HDR": d.hdr ? "1" : "0", "X-Peak": "\(d.peak)",
                     ])
+                }
+                func int(_ key: String) -> Int { Int(query[key] ?? "") ?? 0 }
+                if path == "/__encode-video" {
+                    func number(_ key: String) -> Double { Double(query[key] ?? "") ?? 0 }
+                    guard let codec = VideoEncoder.Codec(rawValue: query["codec"] ?? "") else {
+                        throw PhotoCodec.Failure("RawRush can’t make this kind of video.")
+                    }
+                    let video = try VideoEncoder.encode(
+                        body, width: int("w"), height: int("h"), hdr: query["hdr"] == "1",
+                        options: .init(codec: codec, width: int("vw"), height: int("vh"),
+                                       photoX: number("px"), photoY: number("py"), photoWidth: number("pw"),
+                                       seconds: number("seconds"), blurBackground: query["blur"] == "1"))
+                    return (video, ["Content-Type": "video/mp4"])
                 }
                 let (jpeg, hdr) = try PhotoCodec.encodeHDRJPEG(
                     body, width: Int(query["w"] ?? "") ?? 0, height: Int(query["h"] ?? "") ?? 0,

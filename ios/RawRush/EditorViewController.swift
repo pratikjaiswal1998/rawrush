@@ -38,7 +38,7 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         // src/utils/native-pick.ts) and how far above SDR white the screen
         // goes (src/state/hdr-store.ts).
         content.addUserScript(WKUserScript(
-            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, pick: true, platform: 'ios'};"
+            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, video: true, pick: true, platform: 'ios'};"
                 + " window.__rawRushScreenInfo = {headroom: \(Self.headroom(of: nil))};",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
 

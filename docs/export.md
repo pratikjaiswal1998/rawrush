@@ -76,8 +76,26 @@ Turns the still into a short clip, for reels or stories.
 - Aspects: 9:16 (1080×1920), 4:5 (1080×1350), 1:1 (1080×1080). If the source
   has at least 1.8× the pixels, the target scales by 1.33 (e.g. 1440 wide).
 - Duration 3–10 s (default 3). Optional blurred background fills the letterbox
-  area (`composeReelFrame`); off gives black.
-- Pipeline: draw a composed frame on a canvas, `captureStream(24)`, record with
+  area (`composeReelFrame`); off gives black. The blur is done on the pixels of
+  a small canvas (`blurredCover`), since WebKit has no canvas `filter`.
+- In the iPhone app these options are folded under "Make a video", below
+  "Save photo".
+- The frame preview (`VideoFramer`) sets a `Framing` (`src/utils/video-framing.ts`):
+  zoom (1 = whole photo) and the photo's offset. `placePhoto` turns it into the
+  photo's rect for the preview, the browser's canvas and the app alike. One
+  pointer drags, two pinch; a trackpad pinch is a WebKit gesture event or
+  ctrl + wheel, and two-finger scrolling moves an enlarged photo.
+- Formats in the apps (`VideoCodec`): Dolby Vision (HDR photos), H.265, H.264.
+- **In the apps** (`__rawRushApp.video`) the page POSTs the full-size render to
+  `/__encode-video` and `VideoEncoder` (`apple/Shared/VideoEncoder.swift`)
+  composes the frame with Core Image and encodes 30 fps H.265 in an MP4 with
+  AVAssetWriter. An HDR photo is rendered linear with highlights fitted into
+  HLG's range (`VIDEO_HEADROOM`, 4.9 × SDR white) and becomes 10-bit HLG
+  BT.2020; VideoToolbox adds the Dolby Vision metadata (profile 8.4). H.265
+  and H.264 are 8-bit BT.709, an HDR photo tone mapped like its HDR JPEG's SDR
+  picture.
+- **In a browser** the rest of this list applies.
+- Pipeline: draw the composed frame on a canvas, `captureStream(24)`, record with
   `MediaRecorder` at 20 Mbps, redrawing every animation frame so the stream
   keeps advancing. Chunks every 100 ms.
 - Codec preference (`pickRecorderMime`): H.264 High/Main in MP4 → VP9 WebM →

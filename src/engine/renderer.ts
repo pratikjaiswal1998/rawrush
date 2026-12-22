@@ -55,11 +55,13 @@ export interface Renderer {
     rotation: number,
     hdr?: HdrOptions,
   ): Promise<HTMLCanvasElement>
-  /** Full-size linear HDR render for an HDR (gain map) export. WebGPU only. */
+  /** Full-size linear HDR render for an HDR (gain map) export, or with its
+   *  highlights fitted into `headroom` for an HDR video. WebGPU only. */
   renderFullResHdr?(
     adjustments: GlobalAdjustments,
     maskLayerAdjustments: MaskAdjustments[],
     rotation: number,
+    headroom?: number,
   ): Promise<HdrRender>
   /** Histogram of the last frame drawn, as shown in SDR. */
   readHistogramData(): Promise<HistogramData>
