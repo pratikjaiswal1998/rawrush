@@ -261,14 +261,18 @@ enum PhotoDetails {
     static func of(_ id: String) -> Properties { recent.last { $0.id == id }?.properties ?? read(Data()) }
 
     /// Left out: what describes the original file rather than the photo (its
-    /// size, orientation, compression, colors, where the subject was) and the
-    /// camera maker's own notes (its gain map, its Live Photo).
+    /// size, orientation, compression, colors, where the subject and faces
+    /// were) and the camera maker's own notes (its gain map, its Live Photo).
     private static func read(_ photo: Data) -> Properties {
         let source = CGImageSourceCreateWithData(photo as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
         let all = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? Properties } ?? [:]
         var kept: Properties = [:]
-        for group in [kCGImagePropertyExifAuxDictionary, kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
+        for group in [kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
             kept[group] = all[group]
+        }
+        if var aux = all[kCGImagePropertyExifAuxDictionary] as? Properties {
+            aux["Regions" as CFString] = nil // where the faces were
+            kept[kCGImagePropertyExifAuxDictionary] = aux
         }
         var exif = all[kCGImagePropertyExifDictionary] as? Properties ?? [:]
         for key in [kCGImagePropertyExifPixelXDimension, kCGImagePropertyExifPixelYDimension, kCGImagePropertyExifSubjectArea,
