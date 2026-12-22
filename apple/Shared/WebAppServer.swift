@@ -97,8 +97,9 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     /// its pixels (see PhotoCodec.decode) with the size and HDR facts in
     /// X- headers. POST /__encode-hdr?w=&h=&quality= with linear RGBA half
     /// floats: answers an HDR JPEG (gain map). POST
-    /// /__encode-video?w=&h=&hdr=0|1&vw=&vh=&seconds=&blur=0|1 with the photo's
-    /// pixels: answers an H.265 video (see VideoEncoder).
+    /// /__encode-video?w=&h=&hdr=0|1&codec=dolby|hevc|h264&vw=&vh=&px=&py=&pw=
+    /// &seconds=&blur=0|1 with the photo's pixels: answers a video (see
+    /// VideoEncoder).
     private func serveCodec(_ task: WKURLSchemeTask, url: URL) {
         let id = ObjectIdentifier(task)
         running.insert(id)
@@ -128,10 +129,15 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 func int(_ key: String) -> Int { Int(query[key] ?? "") ?? 0 }
                 if path == "/__encode-video" {
+                    func number(_ key: String) -> Double { Double(query[key] ?? "") ?? 0 }
+                    guard let codec = VideoEncoder.Codec(rawValue: query["codec"] ?? "") else {
+                        throw PhotoCodec.Failure("RawRush can’t make this kind of video.")
+                    }
                     let video = try VideoEncoder.encode(
                         body, width: int("w"), height: int("h"), hdr: query["hdr"] == "1",
-                        options: .init(width: int("vw"), height: int("vh"), seconds: Double(query["seconds"] ?? "") ?? 0,
-                                       blurBackground: query["blur"] == "1"))
+                        options: .init(codec: codec, width: int("vw"), height: int("vh"),
+                                       photoX: number("px"), photoY: number("py"), photoWidth: number("pw"),
+                                       seconds: number("seconds"), blurBackground: query["blur"] == "1"))
                     return (video, ["Content-Type": "video/mp4"])
                 }
                 let (jpeg, hdr) = try PhotoCodec.encodeHDRJPEG(

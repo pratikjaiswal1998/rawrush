@@ -1,30 +1,42 @@
 import { downloadBlob } from './file-io'
+import { placePhoto, type Framing, type Size } from './video-framing'
 
-export type ReelAspect = '9:16' | '1:1' | '4:5'
+/** The video's shape; `original` is the photo's own. */
+export type ReelAspect = '9:16' | '1:1' | '4:5' | 'original'
 
 export interface ReelOptions {
   aspect: ReelAspect
   durationSec: number    // 3–10 reasonable
   blurBackground: boolean // Instagram-style blurred fill for letterboxed area
+  framing: Framing        // the photo's size and place in the frame
 }
 
 // Pick target pixels based on source. We upscale past the Reels minimum
 // (1080-wide) only when the source has the pixels to back it — going wider
 // on a low-res source just wastes bitrate on upscaled mush. 1440-wide hits
 // the Instagram upload sweet spot without triggering their harsher re-encode.
-const BASE_ASPECT: Record<ReelAspect, { w: number; h: number }> = {
+const BASE_ASPECT: Record<Exclude<ReelAspect, 'original'>, Size> = {
   '9:16': { w: 1080, h: 1920 }, // Instagram Reels, TikTok, YouTube Shorts
   '1:1':  { w: 1080, h: 1080 }, // Instagram feed square
   '4:5':  { w: 1080, h: 1350 }, // Instagram feed portrait
 }
 
-export function targetDims(aspect: ReelAspect, src: { w: number; h: number }): { w: number; h: number } {
-  const base = BASE_ASPECT[aspect]
+// Video encoders want even sizes.
+const even = (v: number) => 2 * Math.round(v / 2)
+
+/** The photo's own shape, 1080 on its short side (or up to 2886 on the long one). */
+function originalDims(src: Size): Size {
+  const scale = Math.min(1080 / Math.min(src.w, src.h), 2886 / Math.max(src.w, src.h))
+  return { w: src.w * scale, h: src.h * scale }
+}
+
+export function targetDims(aspect: ReelAspect, src: Size): Size {
+  const base = aspect === 'original' ? originalDims(src) : BASE_ASPECT[aspect]
   // Scale the target up if the source has more than ~1.33x linear resolution
   // to spare (fit-scale of the source). Max 1440-wide to keep file size sane.
   const fitPx = Math.min(src.w / base.w, src.h / base.h)
-  if (fitPx >= 1.8) return { w: Math.round(base.w * 1.33), h: Math.round(base.h * 1.33) }
-  return base
+  if (fitPx >= 1.8) return { w: even(base.w * 1.33), h: even(base.h * 1.33) }
+  return { w: even(base.w), h: even(base.h) }
 }
 
 /**
@@ -115,7 +127,7 @@ function blurredCover(source: HTMLCanvasElement, dw: number, dh: number): HTMLCa
 
 /**
  * Paint the source image into a target canvas sized for the chosen aspect.
- * The source is letterboxed/pillarboxed into the center; the negative space is
+ * The source goes where `framing` puts it; the negative space is
  * filled with a blurred, darkened copy of the source (the standard Insta-style
  * background fill) or solid black if blurBackground is false.
  */
@@ -123,13 +135,12 @@ function composeReelFrame(
   dest: HTMLCanvasElement,
   source: HTMLCanvasElement,
   blurBackground: boolean,
+  framing: Framing,
 ): void {
   const ctx = dest.getContext('2d')!
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
   const { width: dw, height: dh } = dest
-  const sw = source.width
-  const sh = source.height
 
   // Background
   if (blurBackground) {
@@ -140,11 +151,8 @@ function composeReelFrame(
   }
   ctx.fillRect(0, 0, dw, dh)
 
-  // Foreground: scale source to fit inside dest (contain, not cover)
-  const fitScale = Math.min(dw / sw, dh / sh)
-  const fw = sw * fitScale
-  const fh = sh * fitScale
-  ctx.drawImage(source, (dw - fw) / 2, (dh - fh) / 2, fw, fh)
+  const photo = placePhoto({ w: dw, h: dh }, { w: source.width, h: source.height }, framing)
+  ctx.drawImage(source, photo.x, photo.y, photo.w, photo.h)
 }
 
 /**
@@ -168,7 +176,7 @@ export async function exportReelVideo(
   const frame = document.createElement('canvas')
   frame.width = w
   frame.height = h
-  composeReelFrame(frame, sourceCanvas, options.blurBackground)
+  composeReelFrame(frame, sourceCanvas, options.blurBackground, options.framing)
   const tctx = target.getContext('2d')!
   tctx.drawImage(frame, 0, 0)
 

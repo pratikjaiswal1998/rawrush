@@ -109,7 +109,7 @@ enum PhotoCodec {
 
     /// An HDR picture brought within SDR white the way macOS shows HDR on an
     /// SDR screen (macOS 14 clips instead).
-    private static func toneMappedToSDR(_ image: CIImage, headroom: Float) -> CIImage {
+    static func toneMappedToSDR(_ image: CIImage, headroom: Float) -> CIImage {
         if #available(macOS 15, iOS 18, *) {
             let toneMap = CIFilter.toneMapHeadroom()
             toneMap.inputImage = image
@@ -140,7 +140,7 @@ enum PhotoCodec {
     }
 
     /// Brightest R, G or B value in the image (CIAreaMaximum, on the GPU).
-    private static func peak(of image: CIImage, in extent: CGRect) -> Float {
+    static func peak(of image: CIImage, in extent: CGRect) -> Float {
         let max = image.applyingFilter("CIAreaMaximum", parameters: [kCIInputExtentKey: CIVector(cgRect: extent)])
         var rgba = [Float](repeating: 0, count: 4)
         context.render(max, toBitmap: &rgba, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),

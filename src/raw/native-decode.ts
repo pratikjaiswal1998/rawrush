@@ -81,21 +81,27 @@ export async function encodeHdrJpeg(data: Uint16Array, width: number, height: nu
 /** How far above SDR white an HLG (Dolby Vision) video goes: 1000 / 203 nits. */
 export const VIDEO_HEADROOM = 4.9
 
-/** The apps encode videos themselves: H.265, in Dolby Vision for HDR photos. */
+/** Dolby Vision (10-bit H.265, HDR photos only), or SDR H.265 or H.264. */
+export type VideoCodec = 'dolby' | 'hevc' | 'h264'
+
+/** The apps encode videos themselves (a browser can only record its own formats). */
 export const hasNativeVideo = (): boolean => !!window.__rawRushApp?.video
 
 /**
  * Makes a video of the photo with the app (apple/Shared/VideoEncoder.swift).
- * `data`: linear half floats up to VIDEO_HEADROOM for an HDR (Dolby Vision)
- * video, sRGB bytes for an SDR one.
+ * `data`: an HDR photo's linear half floats, for Dolby Vision within
+ * VIDEO_HEADROOM (the app tone maps them for the SDR formats, like the SDR
+ * picture in an HDR JPEG), or an SDR photo's sRGB bytes. `rect` is the photo's
+ * place in the video's frame, in its pixels from the top left.
  */
 export async function encodeVideo(
   photo: { data: Uint16Array | Uint8ClampedArray; width: number; height: number },
-  video: { width: number; height: number; seconds: number; blur: boolean },
+  video: { width: number; height: number; seconds: number; blur: boolean; codec: VideoCodec; rect: { x: number; y: number; w: number } },
 ): Promise<Blob> {
   const query = new URLSearchParams({
     w: String(photo.width), h: String(photo.height), hdr: photo.data instanceof Uint16Array ? '1' : '0',
     vw: String(video.width), vh: String(video.height), seconds: String(video.seconds), blur: video.blur ? '1' : '0',
+    codec: video.codec, px: String(video.rect.x), py: String(video.rect.y), pw: String(video.rect.w),
   })
   const res = await fetch(`/__encode-video?${query}`, { method: 'POST', body: bodyOf(photo.data) })
   if (!res.ok) throw new Error((await res.text()) || `encoder answered ${res.status}`)

@@ -11,6 +11,10 @@ Notable changes to RawRush. The format follows
 - Videos in the Mac and iPhone apps are H.265, and Dolby Vision HDR (10-bit,
   profile 8.4, as iPhones record) when the photo is showing HDR. They were
   H.264 in SDR, with HDR photos looking washed out.
+- Video export shows the frame live: drag the photo to move it and pinch to
+  resize it, with your fingers or on a trackpad, or use Fit, Fill and the Size
+  slider. Choose the shape (now also the photo's own) and, in the apps, the
+  format: Dolby Vision, H.265 or H.264.
 - iPhone and iPad: the Export tab opens on "Save photo" (without the second
   preview), and the video options are folded under "Make a video", so a photo
   isn't exported as a video by mistake.

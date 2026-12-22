@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { getPipeline } from './Canvas'
 import { downloadBlob, exportImage, type ImageFormat } from '../utils/file-io'
-import { encodeHdrJpeg, encodeVideo, hasNativeVideo, VIDEO_HEADROOM } from '../raw/native-decode'
+import { encodeHdrJpeg, encodeVideo, hasNativeVideo, VIDEO_HEADROOM, type VideoCodec } from '../raw/native-decode'
 import { useHdrStore } from '../state/hdr-store'
 import { exportReelVideo, getReelFileExt, targetDims, type ReelAspect } from '../utils/video-export'
+import { clampFraming, fillZoom, FIT, MAX_ZOOM, MIN_ZOOM, placePhoto, type Framing } from '../utils/video-framing'
+import { VideoFramer } from './VideoFramer'
 
 const FORMAT_LABEL: Record<ImageFormat, string> = {
   jpeg: 'JPEG',
@@ -16,7 +18,15 @@ const REEL_ASPECTS: { value: ReelAspect; label: string; hint: string }[] = [
   { value: '9:16', label: '9:16', hint: 'Reels, TikTok, Shorts' },
   { value: '4:5',  label: '4:5',  hint: 'Instagram feed portrait' },
   { value: '1:1',  label: '1:1',  hint: 'Instagram feed square' },
+  { value: 'original', label: 'Original', hint: "The photo's own shape, with nothing around it" },
 ]
+
+const CODEC_LABEL: Record<VideoCodec, string> = { dolby: 'Dolby Vision', hevc: 'H.265', h264: 'H.264' }
+const CODEC_HINT: Record<VideoCodec, string> = {
+  dolby: 'HDR, as iPhones record. Best on iPhones and HDR screens.',
+  hevc: 'Standard brightness, small file. Plays on most recent devices.',
+  h264: 'Standard brightness. Plays everywhere, larger file.',
+}
 
 export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const activeTab = useEditorStore((s) => s.activeTab)
@@ -34,6 +44,8 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const [reelAspect, setReelAspect] = useState<ReelAspect>('9:16')
   const [reelDuration, setReelDuration] = useState(3)
   const [blurBg, setBlurBg] = useState(true)
+  const [codecChoice, setCodecChoice] = useState<VideoCodec | null>(null) // null = the best for the photo
+  const [placed, setPlaced] = useState<{ key: string; framing: Framing } | null>(null)
   const [keepHdr, setKeepHdr] = useState(true)
   const [videoOpen, setVideoOpen] = useState(false)
   const [busy, setBusy] = useState<null | 'image' | 'video'>(null)
@@ -50,7 +62,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
     if (previewDebounce.current) window.clearTimeout(previewDebounce.current)
     let stale = false
     previewDebounce.current = window.setTimeout(() => {
-      getPipeline()?.previewDataUrl(480)
+      getPipeline()?.previewDataUrl(960)
         .then((url) => { if (!stale && url) setPreviewUrl(url) })
         .catch(() => { /* keep the previous preview */ })
     }, 200)
@@ -101,13 +113,24 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
     }
   }
 
-  // The app encodes HDR photos as Dolby Vision, from their HDR render.
+  // The photo's size and place in the video go back to "whole photo, centered"
+  // for another photo, rotation or shape.
+  const photoSize = rotation % 180 === 0 ? { w: imageWidth, h: imageHeight } : { w: imageHeight, h: imageWidth }
+  const frameSize = targetDims(reelAspect, photoSize.w > 0 ? photoSize : { w: 3, h: 4 })
+  const placeKey = [fileName, imageWidth, imageHeight, rotation, reelAspect].join('|')
+  const framing = placed?.key === placeKey ? placed.framing : FIT
+  const setFraming = (next: Framing) => setPlaced({ key: placeKey, framing: clampFraming(frameSize, photoSize, next) })
+
+  // Dolby Vision is made from an HDR photo's HDR render.
   const videoHdr = hdrDecoded && hasNativeVideo() && !!getPipeline()?.renderFullResHdr
+
+  const codecs: VideoCodec[] = videoHdr ? ['dolby', 'hevc', 'h264'] : ['hevc', 'h264']
+  const codec = codecChoice && codecs.includes(codecChoice) ? codecChoice : codecs[0]
 
   const renderForVideo = async () => {
     const pipeline = getPipeline()
     if (videoHdr && pipeline?.renderFullResHdr) {
-      return pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation, VIDEO_HEADROOM)
+      return pipeline.renderFullResHdr(adjustments, maskLayerAdjustments(), rotation, codec === 'dolby' ? VIDEO_HEADROOM : undefined)
     }
     const canvas = await renderFullRes()
     if (!canvas) return null
@@ -127,8 +150,12 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
       if (hasNativeVideo()) {
         const photo = await renderForVideo()
         if (!photo) throw new Error('No image loaded')
-        const { w, h } = targetDims(reelAspect, { w: photo.width, h: photo.height })
-        const blob = await encodeVideo(photo, { width: w, height: h, seconds: reelDuration, blur: blurBg })
+        const size = { w: photo.width, h: photo.height }
+        const frame = targetDims(reelAspect, size)
+        const blob = await encodeVideo(photo, {
+          width: frame.w, height: frame.h, seconds: reelDuration, blur: blurBg, codec,
+          rect: placePhoto(frame, size, framing),
+        })
         downloadBlob(blob, `${baseName}_v1.mp4`)
         return
       }
@@ -138,6 +165,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
         aspect: reelAspect,
         durationSec: reelDuration,
         blurBackground: blurBg,
+        framing,
       }, baseName)
     } catch (e) {
       alert(`Reel export failed: ${e instanceof Error ? e.message : e}`)
@@ -157,7 +185,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
   const ios = window.__rawRushApp?.platform === 'ios'
   const photoLabel = `${exportHdr ? 'HDR ' : ''}${FORMAT_LABEL[format]}`
 
-  const videoFormat = videoHdr ? 'Dolby Vision HDR (H.265)' : hasNativeVideo() ? 'H.265' : getReelFileExt().toUpperCase()
+  const videoName = reelAspect === 'original' ? 'video' : `${reelAspect} video`
 
   return (
     <div className={`export-panel${ios ? ' export-panel--ios' : ''}`}>
@@ -259,6 +287,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
         )}
 
         {(!ios || videoOpen) && (<>
+        <span className="slider-label">Shape</span>
         <div className="export-format-tabs" role="tablist">
           {REEL_ASPECTS.map((a) => (
             <button
@@ -274,6 +303,63 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
             </button>
           ))}
         </div>
+
+        {/* The frame with the photo in it: drag to move, pinch to resize */}
+        <VideoFramer
+          src={previewUrl}
+          photo={photoSize.w > 0 ? photoSize : frameSize}
+          frame={frameSize}
+          framing={framing}
+          blurBackground={blurBg}
+          disabled={busy !== null || !originalImage}
+          onChange={setFraming}
+        />
+        <div className="export-hint">Drag to move the photo, pinch to resize it.</div>
+
+        <div className="slider-row">
+          <div className="slider-header">
+            <span className="slider-label">Size</span>
+            <span className="video-size-buttons">
+              <button onClick={() => setFraming(FIT)} disabled={busy !== null || !originalImage}>Fit</button>
+              <button
+                onClick={() => setFraming({ zoom: fillZoom(frameSize, photoSize), x: 0, y: 0 })}
+                disabled={busy !== null || !originalImage}
+              >
+                Fill
+              </button>
+              <span className="slider-value">{Math.round(framing.zoom * 100)}%</span>
+            </span>
+          </div>
+          <input
+            type="range"
+            min={MIN_ZOOM * 100}
+            max={MAX_ZOOM * 100}
+            step={1}
+            value={Math.round(framing.zoom * 100)}
+            onChange={(e) => setFraming({ ...framing, zoom: parseInt(e.target.value) / 100 })}
+            className="slider-input"
+            aria-label="Photo size in the video"
+            disabled={busy !== null || !originalImage}
+          />
+        </div>
+
+        {hasNativeVideo() && (<>
+          <span className="slider-label">Format</span>
+          <div className="export-format-tabs" role="tablist">
+            {codecs.map((c) => (
+              <button
+                key={c}
+                role="tab"
+                aria-selected={codec === c}
+                className={`export-format-tab ${codec === c ? 'active' : ''}`}
+                onClick={() => setCodecChoice(c)}
+                disabled={busy !== null}
+              >
+                {CODEC_LABEL[c]}
+              </button>
+            ))}
+          </div>
+        </>)}
 
         <div className="slider-row">
           <div className="slider-header">
@@ -303,7 +389,9 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
         </label>
 
         <div className="export-hint">
-          Exports as <strong>{videoFormat}</strong>. Works on phones and Insta/TikTok upload.
+          {hasNativeVideo()
+            ? <><strong>{CODEC_LABEL[codec]}</strong>: {CODEC_HINT[codec]}</>
+            : <>Exports as <strong>{getReelFileExt().toUpperCase()}</strong>. Works on phones and Insta/TikTok upload.</>}
         </div>
 
         <button
@@ -311,7 +399,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
           onClick={handleDownloadReel}
           disabled={busy !== null || !originalImage}
         >
-          {busy === 'video' ? 'Making the video…' : ios ? `Save as ${reelAspect} video` : `Download as ${reelAspect} Video`}
+          {busy === 'video' ? 'Making the video…' : ios ? `Save as ${videoName}` : `Download as ${videoName}`}
         </button>
         </>)}
       </div>
