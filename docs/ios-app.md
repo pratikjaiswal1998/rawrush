@@ -8,8 +8,8 @@ decoded natively by Core Image. Only the thin native shell differs.
 
 | Path | Role |
 | --- | --- |
-| `apple/Shared/WebAppServer.swift` | Mac + iPhone: the URL scheme handler (`BundleSchemeHandler`: serves `dist/`, `/__external/<token>` photo files, `/__decode`, `/__encode-hdr`, `/__share`) and `ScriptMessageRelay` |
-| `apple/Shared/PhotoCodec.swift` | Mac + iPhone: `PhotoCodec` (decode any format with HDR, write HDR JPEGs), `PhotoFormats`, `ShareFiles` |
+| `apple/Shared/WebAppServer.swift` | Mac + iPhone: the URL scheme handler (`BundleSchemeHandler`: serves `dist/`, `/__external/<token>` photo files, `/__decode`, `/__encode`, `/__encode-hdr`, `/__encode-video`, `/__share`) and `ScriptMessageRelay` |
+| `apple/Shared/PhotoCodec.swift` | Mac + iPhone: `PhotoCodec` (decode any format with HDR, write JPEG, PNG and HDR JPEG), `PhotoDetails`, `PhotoFormats`, `ShareFiles` |
 | `macos/main.swift` | The Mac shell (window, menus, panels, folder browsing, saved edits), compiled with `apple/Shared/*.swift` by `build-app.sh` |
 | `ios/RawRush.xcodeproj` | The iPhone/iPad Xcode project |
 | `ios/RawRush/` | The iPhone shell: `AppDelegate.swift` (scene, "Open in RawRush", `PhotoImports`), `EditorViewController.swift` (web view, share sheet, exports, dialogs), `PhotoPicker.swift` (Photos or Files), `Info.plist` (document types), `Assets.xcassets` |

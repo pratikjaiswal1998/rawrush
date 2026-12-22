@@ -99,10 +99,11 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     ///   id of its details (PhotoDetails) in X- headers.
     /// - /__encode?w=&h=&space=display-p3|srgb&format=jpeg|png&quality=&details=<id>
     ///   with RGBA bytes: answers a photo.
-    /// - /__encode-hdr?w=&h=&quality=&details=<id> with linear Display P3 RGBA
-    ///   half floats: answers an HDR JPEG (gain map).
+    /// - /__encode-hdr?w=&h=&space=&quality=&details=<id> with the photo in HDR
+    ///   (linear Display P3 RGBA half floats), then in SDR (RGBA bytes):
+    ///   answers an HDR JPEG (gain map).
     /// - /__encode-video?w=&h=&hdr=0|1&space=&codec=dolby|hevc|h264&vw=&vh=&px=
-    ///   &py=&pw=&seconds=&blur=0|1 with the photo's pixels, in either form:
+    ///   &py=&pw=&seconds=&blur=0|1 with the photo in HDR (dolby) or SDR:
     ///   answers a video (see VideoEncoder).
     private func serveCodec(_ task: WKURLSchemeTask, url: URL) {
         let id = ObjectIdentifier(task)
@@ -153,7 +154,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
                                                       quality: number("quality"), details: details)
                     return (photo, ["Content-Type": type.preferredMIMEType ?? "image/jpeg"])
                 }
-                let (jpeg, hdr) = try PhotoCodec.encodeHDRJPEG(body, width: int("w"), height: int("h"),
+                let (jpeg, hdr) = try PhotoCodec.encodeHDRJPEG(body, width: int("w"), height: int("h"), colorSpace: space,
                                                                quality: number("quality"), details: details)
                 return (jpeg, ["Content-Type": "image/jpeg", "X-HDR": hdr ? "1" : "0"])
             }

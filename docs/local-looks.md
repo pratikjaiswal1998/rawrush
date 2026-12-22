@@ -62,7 +62,7 @@ out = mix(source, applyLayerAdjustments(source), mask)
 
 where `source` is the previous pass's output (starting from the globally
 adjusted image) and `mask` is that Look's raster. Intermediate passes write
-linear colour into a ping-pong FBO; the last writes sRGB to the canvas.
+linear colour into a ping-pong FBO; the last writes Display P3 to the canvas.
 Because each Look applies its adjustments to the result of the earlier ones,
 **order matters**. Inversion is baked into the raster in the worker (the
 `uInvertMask` uniform is always 0).

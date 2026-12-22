@@ -14,15 +14,18 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
   `text/javascript`, 404 otherwise). A custom scheme gives module workers,
   IndexedDB and sessionStorage a stable origin that `file://` wouldn't. The
   same handler serves `/__external/<token>` for photos
-  ([details](browsing-and-saved-edits.md)), and two POST endpoints backed by
-  `PhotoCodec` (Core Image, on its own queue):
+  ([details](browsing-and-saved-edits.md)), and POST endpoints backed by
+  `PhotoCodec` and `VideoEncoder` (Core Image, on their own queue):
   - `/__decode?name=&hdr=0|1[&src=<token>]`: decodes a photo (its bytes, or
     the served file `src` from disk) to linear extended-sRGB RGBA half
     floats, with `X-Width`, `X-Height`, `X-Orientation`, `X-HDR-Available`,
-    `X-HDR` and `X-Peak` headers. 404 if `src` is no longer known, 422 if
+    `X-HDR`, `X-Peak` and `X-Details` headers. 404 if `src` is no longer known, 422 if
     macOS can't decode it. See [image-pipeline.md](image-pipeline.md).
-  - `/__encode-hdr?w=&h=&quality=`: half floats in, HDR JPEG with a gain map
-    out (macOS 15+). See [export.md](export.md).
+  - `/__encode?w=&h=&space=&format=jpeg|png&quality=&details=`: RGBA bytes in,
+    a JPEG or PNG with the photo's details out. See [export.md](export.md).
+  - `/__encode-hdr?w=&h=&space=&quality=&details=`: the photo in HDR and in SDR
+    in, a JPEG with a gain map out (macOS 15+).
+  - `/__encode-video?…`: the photo in, a video out.
   - `/__share?name=&x=&y=&w=&h=`: a JPEG in; saved to a temporary file
     (`ShareFiles`) and shown in the macOS share menu at that rect, the page's
     Share button. See [export.md](export.md).

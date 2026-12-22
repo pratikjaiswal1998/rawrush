@@ -208,37 +208,31 @@ enum PhotoCodec {
         return file as Data
     }
 
-    /// An edited HDR render (linear Display P3 RGBA half floats, rows top to
-    /// bottom) as a JPEG with a gain map: an SDR picture every app can show
-    /// (tone mapped by macOS), plus the gain map that brings back the HDR
-    /// highlights in Photos and other HDR-aware apps. Display P3, with the
-    /// original's details. Returns whether the gain map was written (a render
-    /// with nothing above SDR white gets none).
-    static func encodeHDRJPEG(_ pixels: Data, width: Int, height: Int, quality: Double,
+    /// An edited photo in HDR and in SDR as one JPEG: the SDR picture, which
+    /// every app can show, plus a gain map that turns it into the HDR one in
+    /// Photos and other HDR-aware apps. With the original's details. `pixels`,
+    /// rows top to bottom: the HDR render (linear Display P3 RGBA half floats),
+    /// then the SDR one (RGBA bytes in `colorSpace`, the JPEG's too). Returns
+    /// whether the gain map was written (a photo with nothing above SDR white
+    /// gets none).
+    static func encodeHDRJPEG(_ pixels: Data, width: Int, height: Int, colorSpace: CGColorSpace, quality: Double,
                               details: PhotoDetails.Properties) throws -> (Data, Bool) {
         guard #available(macOS 15, iOS 18, *) else { throw Failure("Saving HDR photos needs macOS 15 or iOS 18 or later.") }
-        guard width > 0, height > 0, pixels.count == width * height * 8 else { throw Failure("The HDR render arrived incomplete.") }
-        let linear = CIImage(bitmapData: pixels, bytesPerRow: width * 8, size: CGSize(width: width, height: height),
-                             format: .RGBAh, colorSpace: linearP3)
-        let headroom = peak(of: linear, in: linear.extent)
+        guard width > 0, height > 0, pixels.count == width * height * 12 else { throw Failure("The edited photo arrived incomplete.") }
+        let size = CGSize(width: width, height: height)
+        var hdr = CIImage(bitmapData: pixels.prefix(width * height * 8), bytesPerRow: width * 8, size: size, format: .RGBAh, colorSpace: linearP3)
+        let sdr = CIImage(bitmapData: pixels.suffix(width * height * 4), bytesPerRow: width * 4, size: size, format: .RGBA8, colorSpace: colorSpace)
+        let headroom = peak(of: hdr, in: hdr.extent)
         var options: [CIImageRepresentationOption: Any] = [
             CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): min(1, max(0.1, quality)),
         ]
-        var sdr = linear
         let isHDR = headroom > 1.01
         if isHDR {
-            // The headroom also sizes the gain map's range (macOS 26 can say so).
-            var hdr = linear
-            if #available(macOS 26, iOS 26, *) { hdr = linear.settingContentHeadroom(headroom) }
-            let toneMap = CIFilter.toneMapHeadroom()
-            toneMap.inputImage = hdr
-            toneMap.sourceHeadroom = headroom
-            toneMap.targetHeadroom = 1
-            guard let mapped = toneMap.outputImage else { throw Failure("RawRush couldn’t make the SDR version.") }
-            sdr = mapped
+            // The headroom sizes the gain map's range (macOS 26 can say so).
+            if #available(macOS 26, iOS 26, *) { hdr = hdr.settingContentHeadroom(headroom) }
             options[.hdrImage] = hdr
         }
-        guard let jpeg = context.jpegRepresentation(of: sdr.settingProperties(details), colorSpace: displayP3, options: options) else {
+        guard let jpeg = context.jpegRepresentation(of: sdr.settingProperties(details), colorSpace: colorSpace, options: options) else {
             throw Failure("RawRush couldn’t write the JPEG.")
         }
         return (jpeg, isHDR)

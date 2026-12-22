@@ -18,9 +18,22 @@ Notable changes to RawRush. The format follows
 - iPhone and iPad: the Export tab opens on "Save photo" (without the second
   preview), and the video options are folded under "Make a video", so a photo
   isn't exported as a video by mistake.
+- The editor works in Display P3. A saved edit with strong color changes (HSL,
+  Color Grading, Temperature) can look slightly different than before.
+- WebP export is only offered where the browser can write it. The apps and
+  Safari can't: they saved a PNG under a .webp name.
 
 ### Fixed
 
+- Photos keep their Display P3 colors, on screen and in exports. iPhone photos
+  are Display P3, but RawRush cut them down to the smaller sRGB range, so the
+  strongest reds, oranges and greens came out duller than in Photos.
+- Exported and shared photos keep the original's details in the Mac and iPhone
+  apps: capture date, camera, lens, exposure, location, caption and credit.
+- An HDR photo exported or shared with HDR no longer looks darker in apps that
+  can't show HDR, and its SDR exports and videos look as it does with HDR off.
+- HSL luminance leaves grays alone: the Red slider also changed every pure
+  gray, white and black.
 - Videos have their blurred, darkened background again in the Mac and iPhone
   apps, where it came out as a sharp second copy of the photo.
 

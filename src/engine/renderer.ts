@@ -51,12 +51,14 @@ export interface Renderer {
     rotation: number,
     hdr?: HdrOptions,
   ): void
-  /** Full-size SDR render (HDR photos fitted into SDR). */
+  /** Full-size SDR render. For an HDR photo on screen: of `source`, its SDR
+   *  version, or with `hdr` of the HDR one, fitted into SDR. */
   renderFullRes(
     adjustments: GlobalAdjustments,
     maskLayerAdjustments: MaskAdjustments[],
     rotation: number,
     hdr?: HdrOptions,
+    source?: { data: ImagePixels; width: number; height: number },
   ): Promise<SdrRender>
   /** Full-size linear HDR render for an HDR (gain map) export, or with its
    *  highlights fitted into `headroom` for an HDR video. WebGPU only. */

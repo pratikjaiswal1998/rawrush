@@ -118,6 +118,11 @@ export function photoShown(file: File, result: DecodedImage): void {
   useHdrStore.getState().setPhoto({ available: result.hdrAvailable, decoded: result.hdr, peak: result.peak })
 }
 
+/** The SDR version of the photo on screen, for its exports while it shows in HDR. */
+export async function decodeSdrVersion(): Promise<DecodedImage | null> {
+  return shownFile && decodeNatively(shownFile, false)
+}
+
 /**
  * Swaps the photo on screen for its HDR or SDR version, whichever the HDR
  * setting and screen now call for; edits, history and view stay.

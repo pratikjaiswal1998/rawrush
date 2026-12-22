@@ -12,7 +12,10 @@ RGBA (`ImagePixels`: half floats in a `Uint16Array` from the Mac app, a
 
 `decodeNatively` (`src/raw/native-decode.ts`) POSTs to `/__decode` and gets
 RGBA half floats in linear extended sRGB: 1.0 is SDR white, HDR highlights go
-above it, and colors outside sRGB can go below 0 or above 1. A photo the app
+above it, and colors outside sRGB (Display P3 ones, as in iPhone photos) go
+below 0 or above 1. The answer's `X-Details` is an id for the photo's details
+(capture date, camera, location…), which its exports send back; see
+[export.md](export.md). A photo the app
 served from disk (Finder, Open, arrow keys) is decoded from disk by its token
 (`?src=<token>`); any other file sends its bytes.
 
@@ -123,19 +126,27 @@ Shaders (`src/engine/shaders/`):
 - `adjust.glsl`: pass 1. Samples the original (with Y flip and rotation) and
   applies the global adjustment stack to an FBO.
 - `composite.glsl`: pass 2+. Blends a layer's adjustments through a mask
-  texture, and on the final pass converts to sRGB and sharpens.
+  texture, and on the final pass encodes (P3) and sharpens.
 - `layer-adjustments.glsl`: the adjustment stack, shared by both. It's
   injected into the other two at load time by replacing the marker comment
   `//INCLUDE:layer-adjustments` (`injectLayerAdjustments`).
 - A single full-screen triangle vertex shader generated from `gl_VertexID`
   (no vertex buffers).
 
+**Colors.** The shaders work in linear Display P3. Their first step turns the
+photo's linear extended sRGB into it (`toP3`, which clips what's outside even
+P3); the last one encodes with the curve sRGB and Display P3 share, onto a
+Display P3 canvas (`canvasColorSpace` in `src/engine/color-space.ts`: the 2D,
+WebGL and WebGPU canvases alike). A browser without Display P3 canvases gets
+sRGB ones, and the last step converts and clips. Nothing in between may assume
+sRGB: luminance weights, for one, are P3's (`LUMA`).
+
 Order inside `applyLayerAdjustments` (linear in, linear out): exposure →
 white balance (temperature, tint) → perceptual space → whites/blacks/
 highlights/shadows → contrast around mid-gray → per-channel HSL (8 hue
 channels with soft weights) → vibrance → saturation → color grading
 (shadows/midtones/highlights tint) → back to linear. Sharpening is only in the
-final composite pass (a 4-neighbour unsharp mask in sRGB); masks ignore
+final composite pass (a 4-neighbour unsharp mask on encoded values); masks ignore
 `sharpness`.
 
 Pass structure per frame (`render`):
@@ -143,10 +154,10 @@ Pass structure per frame (`render`):
 ```
 original ──adjust.glsl──▶ adjustFbo ─┐
                                       ├─ composite × N masks (ping-pong adjustFbo ↔ composeFbo)
-                       mask i raster ─┘          last pass → canvas, sRGB + sharpen
+                       mask i raster ─┘          last pass → canvas, encode + sharpen
 ```
 
-With no masks there is one composite pass (sRGB + sharpening only). "Show
+With no masks there is one composite pass (encoding + sharpening only). "Show
 original" (before/after, hold to compare) draws the untouched texture with
 `uDirectSample`. See [local-looks.md](local-looks.md) for the mask side.
 
@@ -188,11 +199,11 @@ HDR needs the Mac app (for the decode) and WebGPU (for the display).
   SDR clamps to 0–1 it only clamps at 0, and the HSL step works on the color
   divided by its peak and scales back. SDR photos render exactly as before.
 - **Display.** In HDR the WebGPU canvas is `rgba16float` with
-  `toneMapping: {mode: 'extended'}`, and the last pass writes extended sRGB,
+  `toneMapping: {mode: 'extended'}`, and the last pass writes extended P3,
   fitted to the screen's headroom with a soft shoulder from 80% of it
   (`fitHeadroom`). On an SDR screen an HDR photo is fitted into SDR the same
   way.
 - **Badge.** The top-left of the photo says HDR or SDR, and "SDR display" when
   an HDR photo is on a screen that can't show it. Its tooltip says why.
 - **Export.** See [export.md](export.md): an HDR JPEG with a gain map, or an
-  SDR file with the highlights fitted into SDR.
+  SDR file made from the photo's SDR version.
