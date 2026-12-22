@@ -48,7 +48,6 @@ export function MaskOverlay({ containerRef }: Props) {
   const activeTab = useEditorStore((s) => s.activeTab)
   const viewer = useModeStore((s) => s.mode === 'viewer')
   const updateMaskShape = useEditorStore((s) => s.updateMaskShape)
-  const pushHistory = useEditorStore((s) => s.pushHistory)
 
   const [containerSize, setContainerSize] = useState({ w: 0, h: 0 })
   const [dragging, setDragging] = useState<DragState | null>(null)
@@ -281,7 +280,6 @@ export function MaskOverlay({ containerRef }: Props) {
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
     if (dragging) {
       svgRef.current?.releasePointerCapture(e.pointerId)
-      pushHistory()
       setDragging(null)
     }
   }

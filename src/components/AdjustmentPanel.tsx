@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import type { GlobalAdjustments } from '../state/types'
+import { sliderBar } from '../utils/slider-bar'
 
 // ---------------------------------------------------------------------------
 // Shared primitives
@@ -21,11 +22,9 @@ interface SliderProps {
   step?: number
   unit?: string
   onChange: (value: number) => void
-  onCommit: () => void
 }
 
-export function Slider({ label, value, min, max, step = 1, unit, onChange, onCommit }: SliderProps) {
-  const pct = ((value - min) / (max - min)) * 100
+export function Slider({ label, value, min, max, step = 1, unit, onChange }: SliderProps) {
   const display = unit ? `${Math.round(value * 10) / 10}${unit}` : Math.round(value * 10) / 10
 
   return (
@@ -41,13 +40,9 @@ export function Slider({ label, value, min, max, step = 1, unit, onChange, onCom
         step={step}
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
-        onMouseUp={onCommit}
-        onTouchEnd={onCommit}
-        onDoubleClick={() => { onChange(0); onCommit() }}
+        onDoubleClick={() => onChange(0)}
         className="slider-input"
-        style={{
-          background: `linear-gradient(to right, var(--slider-fill) 0%, var(--slider-fill) ${pct}%, var(--slider-track) ${pct}%, var(--slider-track) 100%)`,
-        }}
+        style={sliderBar(value, min, max)}
       />
     </div>
   )
@@ -62,29 +57,28 @@ export function Slider({ label, value, min, max, step = 1, unit, onChange, onCom
 interface SectionProps {
   adjustments: GlobalAdjustments
   onChange: LayerAdjustOnChange
-  onCommit: () => void
 }
 
-export function LightSliders({ adjustments, onChange, onCommit }: SectionProps) {
+export function LightSliders({ adjustments, onChange }: SectionProps) {
   return (
     <>
-      <Slider label="Exposure"   value={adjustments.exposure}   min={-5}   max={5}   step={0.05} onChange={(v) => onChange('exposure',   v)} onCommit={onCommit} />
-      <Slider label="Contrast"   value={adjustments.contrast}   min={-100} max={100}             onChange={(v) => onChange('contrast',   v)} onCommit={onCommit} />
-      <Slider label="Highlights" value={adjustments.highlights} min={-100} max={100}             onChange={(v) => onChange('highlights', v)} onCommit={onCommit} />
-      <Slider label="Shadows"    value={adjustments.shadows}    min={-100} max={100}             onChange={(v) => onChange('shadows',    v)} onCommit={onCommit} />
-      <Slider label="Whites"     value={adjustments.whites}     min={-100} max={100}             onChange={(v) => onChange('whites',     v)} onCommit={onCommit} />
-      <Slider label="Blacks"     value={adjustments.blacks}     min={-100} max={100}             onChange={(v) => onChange('blacks',     v)} onCommit={onCommit} />
+      <Slider label="Exposure"   value={adjustments.exposure}   min={-5}   max={5}   step={0.05} onChange={(v) => onChange('exposure',   v)} />
+      <Slider label="Contrast"   value={adjustments.contrast}   min={-100} max={100}             onChange={(v) => onChange('contrast',   v)} />
+      <Slider label="Highlights" value={adjustments.highlights} min={-100} max={100}             onChange={(v) => onChange('highlights', v)} />
+      <Slider label="Shadows"    value={adjustments.shadows}    min={-100} max={100}             onChange={(v) => onChange('shadows',    v)} />
+      <Slider label="Whites"     value={adjustments.whites}     min={-100} max={100}             onChange={(v) => onChange('whites',     v)} />
+      <Slider label="Blacks"     value={adjustments.blacks}     min={-100} max={100}             onChange={(v) => onChange('blacks',     v)} />
     </>
   )
 }
 
-export function ColorSliders({ adjustments, onChange, onCommit }: SectionProps) {
+export function ColorSliders({ adjustments, onChange }: SectionProps) {
   return (
     <>
-      <Slider label="Temperature" value={adjustments.temperature} min={-100} max={100} onChange={(v) => onChange('temperature', v)} onCommit={onCommit} />
-      <Slider label="Tint"        value={adjustments.tint}        min={-100} max={100} onChange={(v) => onChange('tint',        v)} onCommit={onCommit} />
-      <Slider label="Vibrance"    value={adjustments.vibrance}    min={-100} max={100} onChange={(v) => onChange('vibrance',    v)} onCommit={onCommit} />
-      <Slider label="Saturation"  value={adjustments.saturation}  min={-100} max={100} onChange={(v) => onChange('saturation',  v)} onCommit={onCommit} />
+      <Slider label="Temperature" value={adjustments.temperature} min={-100} max={100} onChange={(v) => onChange('temperature', v)} />
+      <Slider label="Tint"        value={adjustments.tint}        min={-100} max={100} onChange={(v) => onChange('tint',        v)} />
+      <Slider label="Vibrance"    value={adjustments.vibrance}    min={-100} max={100} onChange={(v) => onChange('vibrance',    v)} />
+      <Slider label="Saturation"  value={adjustments.saturation}  min={-100} max={100} onChange={(v) => onChange('saturation',  v)} />
     </>
   )
 }
@@ -119,7 +113,7 @@ function HueReferenceBar({ baseHue }: { baseHue: number }) {
   )
 }
 
-export function HslSliders({ adjustments, onChange, onCommit }: SectionProps) {
+export function HslSliders({ adjustments, onChange }: SectionProps) {
   const [activeChannel, setActiveChannel] = useState(0)
   const ch = HSL_CHANNELS[activeChannel]
 
@@ -157,7 +151,6 @@ export function HslSliders({ adjustments, onChange, onCommit }: SectionProps) {
           arr[activeChannel] = v
           onChange('hslHue', arr)
         }}
-        onCommit={onCommit}
       />
       <Slider
         label="Saturation"
@@ -169,7 +162,6 @@ export function HslSliders({ adjustments, onChange, onCommit }: SectionProps) {
           arr[activeChannel] = v
           onChange('hslSaturation', arr)
         }}
-        onCommit={onCommit}
       />
       <Slider
         label="Luminance"
@@ -181,7 +173,6 @@ export function HslSliders({ adjustments, onChange, onCommit }: SectionProps) {
           arr[activeChannel] = v
           onChange('hslLuminance', arr)
         }}
-        onCommit={onCommit}
       />
     </>
   )
@@ -195,24 +186,7 @@ export function HslSliders({ adjustments, onChange, onCommit }: SectionProps) {
 export function AdjustmentPanel({ showAll = false }: { showAll?: boolean }) {
   const adjustments = useEditorStore((s) => s.adjustments)
   const setAdjustment = useEditorStore((s) => s.setAdjustment)
-  const pushHistory = useEditorStore((s) => s.pushHistory)
   const activeTab = useEditorStore((s) => s.activeTab)
-  const hasCommitted = useRef(false)
-
-  const handleChange = useCallback<LayerAdjustOnChange>(
-    (key, value) => {
-      if (!hasCommitted.current) {
-        pushHistory()
-        hasCommitted.current = true
-      }
-      setAdjustment(key, value)
-    },
-    [setAdjustment, pushHistory],
-  )
-
-  const handleCommit = useCallback(() => {
-    hasCommitted.current = false
-  }, [])
 
   if (!showAll && (activeTab === 'recent' || activeTab === 'masks' || activeTab === 'export' || activeTab === 'grading')) return null
 
@@ -222,8 +196,8 @@ export function AdjustmentPanel({ showAll = false }: { showAll?: boolean }) {
         <>
           {showAll && <span className="sidebar-section-header">Light</span>}
           <div className="adjustment-section">
-            <LightSliders adjustments={adjustments} onChange={handleChange} onCommit={handleCommit} />
-            <Slider label="Sharpness" value={adjustments.sharpness} min={0} max={100} onChange={(v) => handleChange('sharpness', v)} onCommit={handleCommit} />
+            <LightSliders adjustments={adjustments} onChange={setAdjustment} />
+            <Slider label="Sharpness" value={adjustments.sharpness} min={0} max={100} onChange={(v) => setAdjustment('sharpness', v)} />
           </div>
         </>
       )}
@@ -232,7 +206,7 @@ export function AdjustmentPanel({ showAll = false }: { showAll?: boolean }) {
         <>
           {showAll && <span className="sidebar-section-header">Color</span>}
           <div className="adjustment-section">
-            <ColorSliders adjustments={adjustments} onChange={handleChange} onCommit={handleCommit} />
+            <ColorSliders adjustments={adjustments} onChange={setAdjustment} />
           </div>
         </>
       )}
@@ -241,7 +215,7 @@ export function AdjustmentPanel({ showAll = false }: { showAll?: boolean }) {
         <>
           {showAll && <span className="sidebar-section-header">HSL</span>}
           <div className="adjustment-section">
-            <HslSliders adjustments={adjustments} onChange={handleChange} onCommit={handleCommit} />
+            <HslSliders adjustments={adjustments} onChange={setAdjustment} />
           </div>
         </>
       )}

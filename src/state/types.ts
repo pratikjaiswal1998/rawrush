@@ -69,6 +69,7 @@ export interface EditorState {
   imageWidth: number
   imageHeight: number
   fileName: string | null
+  fileSize: number | null // in bytes: with the name, tells same-named photos apart
 
   // Adjustments
   adjustments: GlobalAdjustments
@@ -87,12 +88,9 @@ export interface EditorState {
   showHistogram: boolean
   isLoading: boolean
 
-  // History
-  historyIndex: number
-  history: HistoryEntry[]
+  // History: what Undo goes back through, and what Redo brings back (newest last)
+  past: HistoryEntry[]
+  future: HistoryEntry[]
 }
 
-export interface HistoryEntry {
-  adjustments: GlobalAdjustments
-  masks: Mask[]
-}
+export type HistoryEntry = Pick<EditorState, 'adjustments' | 'masks' | 'rotation'>

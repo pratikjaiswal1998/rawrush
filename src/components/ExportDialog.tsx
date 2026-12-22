@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
+import { sliderBar } from '../utils/slider-bar'
 import { getPipeline } from './Canvas'
 import { renderToCanvas } from '../engine/color-space'
 import { canWriteWebP, downloadBlob, exportImage, type ImageFormat } from '../utils/file-io'
@@ -197,6 +198,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
               value={quality}
               onChange={(e) => setQuality(parseInt(e.target.value))}
               className="slider-input"
+              style={sliderBar(quality, 10, 100)}
               disabled={busy !== null}
             />
           </div>
@@ -302,6 +304,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
             value={Math.round(framing.zoom * 100)}
             onChange={(e) => setFraming({ ...framing, zoom: parseInt(e.target.value) / 100 })}
             className="slider-input"
+            style={sliderBar(framing.zoom, MIN_ZOOM, MAX_ZOOM)}
             aria-label="Photo size in the video"
             disabled={busy !== null || !originalImage}
           />
@@ -338,6 +341,7 @@ export function ExportDialog({ showAll = false }: { showAll?: boolean }) {
             value={reelDuration}
             onChange={(e) => setReelDuration(parseInt(e.target.value))}
             className="slider-input"
+            style={sliderBar(reelDuration, 3, 10)}
             disabled={busy !== null}
           />
         </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { useEditorStore } from '../state/editor-store'
+import { startUndoStep, useEditorStore } from '../state/editor-store'
 import { useModeStore } from '../state/mode-store'
 import { Canvas } from './Canvas'
 import { Toolbar } from './Toolbar'
@@ -8,6 +8,7 @@ import { AdjustmentPanel } from './AdjustmentPanel'
 import { ColorGradingPanel } from './ColorGradingPanel'
 import { MaskPanel } from './MaskPanel'
 import { ExportDialog } from './ExportDialog'
+import { HistoryButtons, PhotoButtons } from './EditTools'
 import { persistCurrentEdits } from '../utils/recent-edits'
 import { copyCurrentSettings, pasteSettings } from '../utils/presets'
 import type { AdjustmentTab } from '../state/types'
@@ -22,6 +23,9 @@ const TABS: { id: AdjustmentTab; label: string }[] = [
   { id: 'masks', label: 'Looks' },
   { id: 'export', label: 'Export' },
 ]
+
+// The bottom panel dragged all the way down: just its header and the tabs.
+const collapsedHeight = (sheet: HTMLElement) => sheet.querySelector<HTMLElement>('.tab-content')!.offsetTop
 
 export function Editor() {
   const activeTab = useEditorStore((s) => s.activeTab)
@@ -70,10 +74,11 @@ export function Editor() {
   const viewportHeight = () => window.visualViewport?.height ?? window.innerHeight
 
   const onDragMove = useCallback((clientY: number) => {
-    if (!dragRef.current) return
+    const el = bottomRef.current
+    if (!el || !dragRef.current) return
     const delta = dragRef.current.startY - clientY
     const vh = viewportHeight()
-    const minH = 48 // tab bar only
+    const minH = collapsedHeight(el)
     const maxH = vh * 0.75
     const newH = Math.max(minH, Math.min(maxH, dragRef.current.startH + delta))
     setBottomHeight(newH)
@@ -85,10 +90,10 @@ export function Editor() {
     const el = bottomRef.current
     if (!el) return
     el.style.transition = ''
-    // Snap to nearest: collapsed (48), mid (38vh), expanded (65vh)
+    // Snap to nearest: collapsed, mid (38vh), expanded (65vh)
     const vh = viewportHeight()
     const h = el.offsetHeight
-    const collapsed = 48
+    const collapsed = collapsedHeight(el)
     const mid = vh * 0.38
     const expanded = vh * 0.65
     const dists = [
@@ -144,6 +149,27 @@ export function Editor() {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     }
   }, [adjustments, masks, rotation, fileName, originalImage])
+
+  // iOS can end the page any time once the app has left the screen: save now.
+  // And if it did end it, save what the session has kept (persistCurrentEdits).
+  useEffect(() => {
+    void persistCurrentEdits()
+    const save = () => { if (document.hidden) void persistCurrentEdits() }
+    document.addEventListener('visibilitychange', save)
+    return () => document.removeEventListener('visibilitychange', save)
+  }, [])
+
+  // Whatever one press or key changes (a slider's whole drag, a moved look) is
+  // one Undo step. Holding a key down is one press.
+  useEffect(() => {
+    const onPress = (e: Event) => { if (!(e as KeyboardEvent).repeat) startUndoStep() }
+    window.addEventListener('pointerdown', onPress, true)
+    window.addEventListener('keydown', onPress, true)
+    return () => {
+      window.removeEventListener('pointerdown', onPress, true)
+      window.removeEventListener('keydown', onPress, true)
+    }
+  }, [])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -275,12 +301,16 @@ export function Editor() {
         ref={bottomRef}
         style={bottomHeight != null ? { height: bottomHeight, maxHeight: 'none' } : undefined}
       >
-        <div className="drag-handle" onDoubleClick={() => {
-          const vh = window.visualViewport?.height ?? window.innerHeight
-          const current = bottomRef.current?.offsetHeight ?? 0
-          setBottomHeight(current < vh * 0.5 ? vh * 0.65 : vh * 0.38)
-        }}>
-          <div className="drag-handle-bar" />
+        <div className="sheet-header">
+          <div className="sheet-tools"><HistoryButtons /></div>
+          <div className="drag-handle" onDoubleClick={() => {
+            const vh = window.visualViewport?.height ?? window.innerHeight
+            const current = bottomRef.current?.offsetHeight ?? 0
+            setBottomHeight(current < vh * 0.5 ? vh * 0.65 : vh * 0.38)
+          }}>
+            <div className="drag-handle-bar" />
+          </div>
+          <div className="sheet-tools sheet-tools--end"><PhotoButtons /></div>
         </div>
         <div className="tab-bar">
           {TABS.map((tab) => (

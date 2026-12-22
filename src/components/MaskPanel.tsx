@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import type { ShapeType, MaskShape, MaskAdjustments } from '../masks/types'
 import { LightSliders, ColorSliders, HslSliders, type LayerAdjustOnChange } from './AdjustmentPanel'
 import { ColorGradingWheels } from './ColorGradingPanel'
+import { sliderBar } from '../utils/slider-bar'
 
 const SHAPE_OPTIONS: { type: ShapeType; label: string; icon: string }[] = [
   { type: 'rectangle', label: 'Rectangle', icon: '▬' },
@@ -37,7 +38,6 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
   const duplicateMask = useEditorStore((s) => s.duplicateMask)
   const clearAllMasks = useEditorStore((s) => s.clearAllMasks)
   const updateMaskAdjustment = useEditorStore((s) => s.updateMaskAdjustment)
-  const pushHistory = useEditorStore((s) => s.pushHistory)
   const activeTab = useEditorStore((s) => s.activeTab)
 
   const [shapeOpen, setShapeOpen] = useState(true)
@@ -46,24 +46,12 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
   const [hslOpen, setHslOpen] = useState(false)
   const [gradingOpen, setGradingOpen] = useState(false)
 
-  // Push history once per interaction (drag start), cleared on mouseup.
-  const hasCommittedRef = useRef(false)
-
   const handleMaskChange = useCallback<LayerAdjustOnChange>(
     (key, value) => {
-      if (!activeMaskId) return
-      if (!hasCommittedRef.current) {
-        pushHistory()
-        hasCommittedRef.current = true
-      }
-      updateMaskAdjustment(activeMaskId, key as keyof MaskAdjustments, value)
+      if (activeMaskId) updateMaskAdjustment(activeMaskId, key as keyof MaskAdjustments, value)
     },
-    [activeMaskId, updateMaskAdjustment, pushHistory],
+    [activeMaskId, updateMaskAdjustment],
   )
-
-  const handleMaskCommit = useCallback(() => {
-    hasCommittedRef.current = false
-  }, [])
 
   if (!showAll && activeTab !== 'masks') return null
 
@@ -195,6 +183,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                   value={activeMask.shape.x}
                   onChange={(e) => updateMaskShape(activeMask.id, { x: parseFloat(e.target.value) })}
                   className="slider-input"
+                  style={sliderBar(activeMask.shape.x, 0, 1)}
                 />
               </div>
 
@@ -208,6 +197,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                   value={activeMask.shape.y}
                   onChange={(e) => updateMaskShape(activeMask.id, { y: parseFloat(e.target.value) })}
                   className="slider-input"
+                  style={sliderBar(activeMask.shape.y, 0, 1)}
                 />
               </div>
 
@@ -221,6 +211,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                   value={activeMask.shape.width}
                   onChange={(e) => updateMaskShape(activeMask.id, { width: parseFloat(e.target.value) })}
                   className="slider-input"
+                  style={sliderBar(activeMask.shape.width, 0.01, 1)}
                 />
               </div>
 
@@ -234,6 +225,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                   value={activeMask.shape.height}
                   onChange={(e) => updateMaskShape(activeMask.id, { height: parseFloat(e.target.value) })}
                   className="slider-input"
+                  style={sliderBar(activeMask.shape.height, 0.01, 1)}
                 />
               </div>
 
@@ -247,6 +239,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                   value={activeMask.shape.rotation}
                   onChange={(e) => updateMaskShape(activeMask.id, { rotation: parseFloat(e.target.value) })}
                   className="slider-input"
+                  style={sliderBar(activeMask.shape.rotation, -180, 180)}
                 />
               </div>
 
@@ -260,6 +253,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
                   value={activeMask.shape.feather}
                   onChange={(e) => updateMaskShape(activeMask.id, { feather: parseFloat(e.target.value) })}
                   className="slider-input"
+                  style={sliderBar(activeMask.shape.feather, 0, 1)}
                 />
               </div>
 
@@ -282,7 +276,6 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
             <LightSliders
               adjustments={activeMask.adjustments}
               onChange={handleMaskChange}
-              onCommit={handleMaskCommit}
             />
           )}
         </div>
@@ -296,7 +289,6 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
             <ColorSliders
               adjustments={activeMask.adjustments}
               onChange={handleMaskChange}
-              onCommit={handleMaskCommit}
             />
           )}
         </div>
@@ -310,7 +302,6 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
             <HslSliders
               adjustments={activeMask.adjustments}
               onChange={handleMaskChange}
-              onCommit={handleMaskCommit}
             />
           )}
         </div>

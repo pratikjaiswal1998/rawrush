@@ -36,6 +36,10 @@ function wheelZoomFactor(e: WheelEvent): number {
   return Math.exp(-px * (e.ctrlKey ? 0.01 : 0.0015))
 }
 
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+const MAX_ZOOM = 10
+const DOUBLE_TAP_ZOOM = 2.5
+
 interface MaskPayload {
   masks: { shape: MaskShape; inverted: boolean }[]
   width: number
@@ -46,6 +50,7 @@ export function Canvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const rafRef = useRef<number>(0)
+  const fingersDownRef = useRef(0) // on the photo
 
   // Coalesce mask-worker calls: at most one message in-flight at any time.
   // While the worker is busy, incoming shape updates overwrite `pending`
@@ -293,116 +298,177 @@ export function Canvas() {
     return () => observer.disconnect()
   }, [render])
 
-  // Touch/mouse pan and zoom
+  // Zooms and moves the photo, never past its own edges: one that fits stays in
+  // the middle, and a zoomed one keeps filling the space. Pan is in the photo's
+  // own pixels, before the zoom (the canvas's CSS transform).
+  const setView = useCallback((zoom: number, panX: number, panY: number) => {
+    const canvas = canvasRef.current
+    const container = containerRef.current
+    if (!canvas || !container) return
+    zoom = clamp(zoom, 0.1, MAX_ZOOM)
+    const limit = (size: number, room: number) => Math.max(0, (size * zoom - room) / 2 / zoom)
+    const maxX = limit(canvas.offsetWidth, container.clientWidth)
+    const maxY = limit(canvas.offsetHeight, container.clientHeight)
+    useEditorStore.getState().setView(zoom, clamp(panX, -maxX, maxX), clamp(panY, -maxY, maxY))
+  }, [])
+
+  // The same when the photo or the space for it changes (rotating, another
+  // photo, the panel dragged up).
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      const { zoom, panX, panY } = useEditorStore.getState()
+      setView(zoom, panX, panY)
+    })
+    observer.observe(canvasRef.current!)
+    observer.observe(containerRef.current!)
+    return () => observer.disconnect()
+  }, [setView])
+
+  // Zoom with the mouse wheel or a trackpad
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
 
-    let lastTouchDist = 0
-    let lastTouchX = 0
-    let lastTouchY = 0
-    let isPanning = false
-
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault()
-      const store = useEditorStore.getState()
-      store.setZoom(store.zoom * wheelZoomFactor(e))
+      const { zoom, panX, panY } = useEditorStore.getState()
+      setView(zoom * wheelZoomFactor(e), panX, panY)
     }
 
     // Trackpad pinch in Safari / WKWebView arrives as WebKit gesture events
     // (scale is relative to the start of the pinch). On iOS the same pinch
-    // also fires touch events, which already zoom — skip gestures while
-    // fingers are down so the zoom isn't applied twice.
-    let touchesDown = 0
+    // also fires touch events, which already zoom (below).
     let gestureStartZoom = 1
     const handleGestureStart = (e: Event) => {
-      if (touchesDown > 0) return
+      if (fingersDownRef.current > 0) return
       e.preventDefault()
       gestureStartZoom = useEditorStore.getState().zoom
     }
     const handleGestureChange = (e: Event) => {
-      if (touchesDown > 0) return
+      if (fingersDownRef.current > 0) return
       e.preventDefault()
       const scale = (e as Event & { scale?: number }).scale
       if (typeof scale === 'number' && scale > 0) {
-        useEditorStore.getState().setZoom(gestureStartZoom * scale)
+        const { panX, panY } = useEditorStore.getState()
+        setView(gestureStartZoom * scale, panX, panY)
       }
-    }
-
-    const handleTouchStart = (e: TouchEvent) => {
-      touchesDown = e.touches.length
-      if (e.touches.length === 2) {
-        const dx = e.touches[0].clientX - e.touches[1].clientX
-        const dy = e.touches[0].clientY - e.touches[1].clientY
-        lastTouchDist = Math.sqrt(dx * dx + dy * dy)
-      } else if (e.touches.length === 1) {
-        isPanning = true
-        lastTouchX = e.touches[0].clientX
-        lastTouchY = e.touches[0].clientY
-      }
-    }
-
-    const handleTouchMove = (e: TouchEvent) => {
-      e.preventDefault()
-      const store = useEditorStore.getState()
-
-      if (e.touches.length === 2) {
-        const dx = e.touches[0].clientX - e.touches[1].clientX
-        const dy = e.touches[0].clientY - e.touches[1].clientY
-        const dist = Math.sqrt(dx * dx + dy * dy)
-        if (lastTouchDist > 0) {
-          store.setZoom(store.zoom * (dist / lastTouchDist))
-        }
-        lastTouchDist = dist
-      } else if (e.touches.length === 1 && isPanning && store.zoom > 1) {
-        const dx = e.touches[0].clientX - lastTouchX
-        const dy = e.touches[0].clientY - lastTouchY
-        store.setPan(store.panX + dx, store.panY + dy)
-        lastTouchX = e.touches[0].clientX
-        lastTouchY = e.touches[0].clientY
-      }
-    }
-
-    const handleTouchEnd = (e: TouchEvent) => {
-      touchesDown = e.touches.length
-      lastTouchDist = 0
-      isPanning = false
     }
 
     canvas.addEventListener('wheel', handleWheel, { passive: false })
     canvas.addEventListener('gesturestart', handleGestureStart, { passive: false })
     canvas.addEventListener('gesturechange', handleGestureChange, { passive: false })
-    canvas.addEventListener('touchstart', handleTouchStart, { passive: true })
-    canvas.addEventListener('touchmove', handleTouchMove, { passive: false })
-    canvas.addEventListener('touchend', handleTouchEnd, { passive: true })
-    canvas.addEventListener('touchcancel', handleTouchEnd, { passive: true })
-
     return () => {
       canvas.removeEventListener('wheel', handleWheel)
       canvas.removeEventListener('gesturestart', handleGestureStart)
       canvas.removeEventListener('gesturechange', handleGestureChange)
-      canvas.removeEventListener('touchstart', handleTouchStart)
-      canvas.removeEventListener('touchmove', handleTouchMove)
-      canvas.removeEventListener('touchend', handleTouchEnd)
-      canvas.removeEventListener('touchcancel', handleTouchEnd)
     }
-  }, [])
+  }, [setView])
+
+  // Touch: drag and pinch to move and zoom, double-tap to zoom in and back
+  // out, press and hold to see the original.
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+
+    // The fingers on the photo (not on a look's handles, or on a slider at the
+    // same time): their middle, from the middle of the photo's space, and how
+    // far apart they are (0 for one finger).
+    const fingers = (e: TouchEvent) => {
+      const touches = [...e.touches].filter(({ target }) =>
+        container.contains(target as Node) && !(target as Element).closest('.mask-overlay'))
+      fingersDownRef.current = touches.length
+      if (touches.length === 0) return null
+      const box = container.getBoundingClientRect()
+      const [a, b = a] = touches
+      return {
+        count: touches.length,
+        x: (a.clientX + b.clientX) / 2 - box.left - box.width / 2,
+        y: (a.clientY + b.clientY) / 2 - box.top - box.height / 2,
+        spread: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+      }
+    }
+    type Fingers = NonNullable<ReturnType<typeof fingers>>
+
+    let last: Fingers | null = null
+    // One finger that hasn't moved yet: can still be a tap or a long press.
+    let still: (Fingers & { at: number }) | null = null
+    let lastTap: { x: number; y: number; at: number } | null = null
+    let holdTimer: ReturnType<typeof setTimeout>
+    const near = (a: { x: number; y: number }, b: { x: number; y: number }, distance: number) =>
+      Math.hypot(a.x - b.x, a.y - b.y) < distance
+    const showOriginal = (show: boolean) => {
+      const store = useEditorStore.getState()
+      if (store.showBeforeAfter !== show) store.setShowBeforeAfter(show)
+    }
+
+    // Zooms and moves so what was under `from` ends up under `to`.
+    const follow = (from: { x: number; y: number }, to: { x: number; y: number }, scale: number) => {
+      const { zoom, panX, panY } = useEditorStore.getState()
+      const next = clamp(zoom * scale, 1, MAX_ZOOM)
+      setView(next, panX + to.x / next - from.x / zoom, panY + to.y / next - from.y / zoom)
+    }
+
+    const handleStart = (e: TouchEvent) => {
+      last = fingers(e)
+      clearTimeout(holdTimer)
+      still = last?.count === 1 ? { ...last, at: e.timeStamp } : null
+      if (still) holdTimer = setTimeout(() => { still = null; showOriginal(true) }, 300)
+      else showOriginal(false)
+    }
+
+    const handleMove = (e: TouchEvent) => {
+      e.preventDefault()
+      const now = fingers(e)
+      if (still && now && !near(still, now, 8)) {
+        clearTimeout(holdTimer)
+        still = null
+      }
+      if (last && now && !still && !useEditorStore.getState().showBeforeAfter) {
+        follow(last, now, last.spread && now.spread ? now.spread / last.spread : 1)
+        last = now
+      }
+    }
+
+    const handleEnd = (e: TouchEvent) => {
+      clearTimeout(holdTimer)
+      showOriginal(false)
+      const tap = e.type === 'touchend' ? still : null
+      still = null
+      last = fingers(e)
+      if (!tap) { lastTap = null; return }
+      if (lastTap && e.timeStamp - lastTap.at < 350 && near(lastTap, tap, 40)) {
+        lastTap = null
+        if (useEditorStore.getState().zoom > 1.01) setView(1, 0, 0)
+        else follow(tap, tap, DOUBLE_TAP_ZOOM)
+      } else {
+        lastTap = { x: tap.x, y: tap.y, at: e.timeStamp }
+      }
+    }
+
+    container.addEventListener('touchstart', handleStart, { passive: true })
+    container.addEventListener('touchmove', handleMove, { passive: false })
+    container.addEventListener('touchend', handleEnd, { passive: true })
+    container.addEventListener('touchcancel', handleEnd, { passive: true })
+    return () => {
+      clearTimeout(holdTimer)
+      container.removeEventListener('touchstart', handleStart)
+      container.removeEventListener('touchmove', handleMove)
+      container.removeEventListener('touchend', handleEnd)
+      container.removeEventListener('touchcancel', handleEnd)
+    }
+  }, [setView])
 
   // Zoom commands for the native Mac app's View menu (⌘+ / ⌘− / ⌘0).
   useEffect(() => {
     window.__rawEditorZoom = (action) => {
-      const store = useEditorStore.getState()
-      if (action === 'fit') {
-        store.setZoom(1)
-        store.setPan(0, 0)
-      } else {
-        store.setZoom(store.zoom * (action === 'in' ? 1.25 : 0.8))
-      }
+      const { zoom, panX, panY } = useEditorStore.getState()
+      if (action === 'fit') setView(1, 0, 0)
+      else setView(zoom * (action === 'in' ? 1.25 : 0.8), panX, panY)
     }
     return () => { delete window.__rawEditorZoom }
-  }, [])
+  }, [setView])
 
-  // Long press for before/after
+  // Hold the mouse button down for before/after
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
