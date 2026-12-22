@@ -39,8 +39,11 @@ presets are small files in **Documents › RawRush presets**.
 
 ### Save it your way, photo or video
 
-Pick JPEG, PNG or WebP with one click and a quality slider, or save the photo as
-a short video in 9:16, 4:5 or 1:1, ready to post as a reel or story. Or press
+Pick JPEG or PNG with one click and a quality slider, or save the photo as
+a short video in 9:16, 4:5, 1:1 or its own shape, ready to post as a reel or
+story: drag and pinch the photo to place it in the frame. Videos are Dolby
+Vision HDR, H.265 or H.264. Exports keep the photo's Display P3 colors and its
+details (date, camera, lens, location). Or press
 Share to send the edited photo with AirDrop, Messages or Mail, or add it to
 Photos, straight from the Mac's share menu.
 
@@ -68,7 +71,8 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 ## Everything else
 
 - Open files from the Open button, File › Open… (⌘O) or "Open With" in Finder
-- Non-destructive editing with full undo/redo history
+- Non-destructive editing, with Undo and Redo for every step
+- Display P3 color, on screen and in exports
 - GPU processing (WebGPU, or WebGL 2 where WebGPU is missing)
 - Photos decoded by macOS: iPhone ProRAW's real raw data (JPEG XL compressed
   too), every camera RAW macOS knows, color-managed HEIC, JPEG, AVIF, JPEG XL,
@@ -96,7 +100,7 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 - Live histogram
 - Image rotation
 - Before/after comparison (long press)
-- Export to JPEG, PNG or WebP with quality control
+- Export to JPEG or PNG with quality control
 - Recent files with saved edit settings
 
 ## iPhone and iPad (in development)
@@ -104,12 +108,15 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 An iPhone and iPad version (iOS 18 or later) is in development, in the same
 repo so it stays in step with the Mac app: the same editor, with photos opened
 from Photos (ProRAW stays RAW, HDR stays HDR) or Files, and the share sheet to
-save or send. There's no download for it yet; build it from
+save or send. Hold the photo to see the original, double-tap to zoom, and use
+the ⋯ button to copy, paste or save a look. There's no download for it yet; build it from
 `ios/RawRush.xcodeproj` in Xcode. See [docs/ios-app.md](docs/ios-app.md).
 
 ## Privacy
 
-Everything runs on your Mac. No images are uploaded anywhere. The app never stores your photos: only each photo's edit settings are saved, as small files in Documents › RawRush saves.
+Everything runs on your Mac, iPhone or iPad. No images are uploaded anywhere. The Mac app never stores your photos: only each photo's edit settings are saved, as small files in Documents › RawRush saves. The iPhone app also keeps private copies of recently opened photos, so Recent can open them again.
+
+Exported and shared photos keep the original's details, including where it was taken if the photo has that.
 
 ## Tech Stack
 

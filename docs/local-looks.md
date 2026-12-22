@@ -21,8 +21,8 @@ MaskShape { type, x, y, width, height, rotation, feather }
   with default adjustments (all zero). IDs are `mask_<timestamp>`.
 - Store actions: `addMask`, `removeMask`, `duplicateMask` (offset by 0.05),
   `clearAllMasks`, `toggleMaskInvert`, `toggleMaskEnabled`, `updateMaskShape`,
-  `updateMaskAdjustment`, `setActiveMask`. Add/remove/duplicate/clear push undo
-  history.
+  `updateMaskAdjustment`, `setActiveMask`. Undo takes back all of them except
+  choosing a Look (see [State](architecture.md#state)).
 
 ## From shape to pixels
 
@@ -62,7 +62,7 @@ out = mix(source, applyLayerAdjustments(source), mask)
 
 where `source` is the previous pass's output (starting from the globally
 adjusted image) and `mask` is that Look's raster. Intermediate passes write
-linear colour into a ping-pong FBO; the last writes sRGB to the canvas.
+linear colour into a ping-pong FBO; the last writes Display P3 to the canvas.
 Because each Look applies its adjustments to the result of the earlier ones,
 **order matters**. Inversion is baked into the raster in the worker (the
 `uInvertMask` uniform is always 0).

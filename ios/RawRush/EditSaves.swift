@@ -5,10 +5,14 @@ import WebKit
 /// in the Mac app (the page's `rawRushSaves` messages: src/utils/recent-files.ts).
 /// Each save also records where the app's copy of the photo is (`path`,
 /// relative to PhotoImports.folder, which moves when iOS updates the app),
-/// so Recent opens the photo again with its edits.
+/// so Recent opens the photo again with its edits. Settings presets
+/// (src/utils/presets.ts) are in Documents › RawRush presets, the same files
+/// as on the Mac.
 final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     static let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("RawRush saves", isDirectory: true)
+    private static let presetsFolder = folder.deletingLastPathComponent()
+        .appendingPathComponent("RawRush presets", isDirectory: true)
     private let queue = DispatchQueue(label: "RawRush.EditSaves")
     /// Recent asked for a photo: the app's copy, or nil if it's gone.
     private let onOpen: (URL?) -> Void
@@ -16,6 +20,13 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     private var photoPaths: [String: String] = [:]
 
     init(onOpen: @escaping (URL?) -> Void) { self.onOpen = onOpen }
+
+    /// Where each saved photo's copy is (in PhotoImports.folder), opened or edited last first.
+    static func savedCopies() -> [String] {
+        SavedFiles.newest(.max, in: folder).compactMap {
+            ((try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any])?["path"] as? String
+        }
+    }
 
     /// Remembers which copy a photo the page is about to open is.
     func notePhoto(_ url: URL) {
@@ -41,14 +52,6 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
-    private func fileURL(_ body: [String: Any]) throws -> URL {
-        guard var name = body["file"] as? String, !name.isEmpty else { throw CocoaError(.fileNoSuchFile) }
-        name = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
-        while name.hasPrefix(".") { name.removeFirst() }
-        while name.utf8.count > 240 { name.removeLast() }
-        return Self.folder.appendingPathComponent(name + ".json")
-    }
-
     private static func json(_ json: String, withPath path: String) -> String {
         guard var object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
               object["path"] as? String != path else { return json }
@@ -62,11 +65,11 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         let fm = FileManager.default
         switch op {
         case "get":
-            let url = try fileURL(body)
+            let url = try SavedFiles.url(named: body["file"], in: Self.folder)
             guard fm.fileExists(atPath: url.path) else { return NSNull() }
             return try String(contentsOf: url, encoding: .utf8)
         case "put":
-            let url = try fileURL(body)
+            let url = try SavedFiles.url(named: body["file"], in: Self.folder)
             guard var json = body["json"] as? String else { throw CocoaError(.coderInvalidValue) }
             if body["ifAbsent"] as? Bool == true, fm.fileExists(atPath: url.path) { return false }
             if let file = body["file"] as? String, let path = photoPaths[file] { json = Self.json(json, withPath: path) }
@@ -77,7 +80,7 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             }
             return true
         case "delete", "trash":
-            let url = try fileURL(body)
+            let url = try SavedFiles.url(named: body["file"], in: Self.folder)
             guard fm.fileExists(atPath: url.path) else { return false }
             try fm.removeItem(at: url)
             return true
@@ -87,15 +90,16 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { self.onOpen(url) }
             return url != nil
         case "recent":
-            let limit = (body["limit"] as? NSNumber)?.intValue ?? 10
-            let key = URLResourceKey.contentModificationDateKey
-            guard let urls = try? fm.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [key],
-                                                         options: [.skipsHiddenFiles]) else { return [String]() }
-            let dated = urls.filter { $0.pathExtension == "json" }.map {
-                ($0, (try? $0.resourceValues(forKeys: [key]).contentModificationDate) ?? .distantPast)
-            }
-            return dated.sorted { $0.1 > $1.1 }.prefix(limit)
-                .compactMap { try? String(contentsOf: $0.0, encoding: .utf8) }
+            return SavedFiles.newest((body["limit"] as? NSNumber)?.intValue ?? 10, in: Self.folder)
+        case "presetList":
+            return SavedFiles.presets(in: Self.presetsFolder)
+        case "presetPut":
+            return try SavedFiles.putPreset(body, in: Self.presetsFolder)
+        case "presetTrash":
+            let url = try SavedFiles.url(named: body["file"], in: Self.presetsFolder)
+            guard fm.fileExists(atPath: url.path) else { return false }
+            try fm.removeItem(at: url)
+            return true
         default:
             throw CocoaError(.featureUnsupported)
         }

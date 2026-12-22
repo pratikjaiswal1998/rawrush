@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import type { GlobalAdjustments } from '../state/types'
 import type { LayerAdjustOnChange } from './AdjustmentPanel'
+import { sliderBar, sliderBarOf } from '../utils/slider-bar'
 
 interface ColorWheelProps {
   label: string
@@ -114,11 +115,7 @@ function ColorWheel({ label, hue, saturation, onHueChange, onSatChange }: ColorW
             value={hue}
             onChange={(e) => onHueChange(parseInt(e.target.value))}
             className="slider-input"
-            style={{
-              background: `linear-gradient(to right,
-                hsl(0,80%,55%), hsl(60,80%,55%), hsl(120,80%,55%),
-                hsl(180,80%,55%), hsl(240,80%,55%), hsl(300,80%,55%), hsl(360,80%,55%))`,
-            }}
+            style={sliderBarOf([0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h}, 80%, 55%)`).join(', '))}
           />
         </div>
         <div className="slider-row">
@@ -131,6 +128,7 @@ function ColorWheel({ label, hue, saturation, onHueChange, onSatChange }: ColorW
             value={saturation}
             onChange={(e) => onSatChange(parseInt(e.target.value))}
             className="slider-input"
+            style={sliderBar(saturation, 0, 100)}
           />
         </div>
       </div>
@@ -184,26 +182,12 @@ export function ColorGradingPanel({ showAll = false }: { showAll?: boolean }) {
   const activeTab = useEditorStore((s) => s.activeTab)
   const adjustments = useEditorStore((s) => s.adjustments)
   const setAdjustment = useEditorStore((s) => s.setAdjustment)
-  const pushHistory = useEditorStore((s) => s.pushHistory)
-  const committed = useRef(false)
-
-  const handleChange = useCallback<LayerAdjustOnChange>(
-    (key, value) => {
-      if (!committed.current) {
-        pushHistory()
-        committed.current = true
-        setTimeout(() => { committed.current = false }, 500)
-      }
-      setAdjustment(key, value)
-    },
-    [setAdjustment, pushHistory],
-  )
 
   if (!showAll && activeTab !== 'grading') return null
 
   return (
     <div className="color-grading-panel">
-      <ColorGradingWheels adjustments={adjustments} onChange={handleChange} />
+      <ColorGradingWheels adjustments={adjustments} onChange={setAdjustment} />
     </div>
   )
 }

@@ -5,7 +5,8 @@ import type { MaskAdjustments } from '../masks/types'
 import layerAdjustmentsShader from './shaders/layer-adjustments.glsl?raw'
 import adjustShader from './shaders/adjust.glsl?raw'
 import compositeShader from './shaders/composite.glsl?raw'
-import { histogramOf, type HistogramData, type Renderer } from './renderer'
+import { canvasColorSpace } from './color-space'
+import { histogramOf, type HistogramData, type Renderer, type SdrRender } from './renderer'
 
 // Poor-man's #include: both shaders declare a marker comment that we swap
 // for the shared applyLayerAdjustments() implementation at module load.
@@ -25,6 +26,13 @@ const LAYER_UNIFORM_NAMES: string[] = [
   'uShadowsHue', 'uShadowsSat', 'uMidtonesHue', 'uMidtonesSat',
   'uHighlightsHue', 'uHighlightsSat',
 ]
+
+// Puts Display P3 on the canvas where the browser can; says which it is.
+function setColorSpace(gl: WebGL2RenderingContext): PredefinedColorSpace {
+  if (canvasColorSpace === 'srgb' || !('drawingBufferColorSpace' in gl)) return 'srgb'
+  gl.drawingBufferColorSpace = canvasColorSpace
+  return gl.drawingBufferColorSpace
+}
 
 // The WebGL 2 renderer: SDR only. The fallback where WebGPU (gpu-pipeline.ts)
 // isn't available.
@@ -47,6 +55,7 @@ export class RenderPipeline implements Renderer {
   private adjustUniforms: Map<string, WebGLUniformLocation | null> = new Map()
   private compositeUniforms: Map<string, WebGLUniformLocation | null> = new Map()
   private histReadBuffer: Uint8Array | null = null
+  private readonly colorSpace: PredefinedColorSpace
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
@@ -58,6 +67,7 @@ export class RenderPipeline implements Renderer {
     })
     if (!gl) throw new Error('WebGL 2 not supported')
     this.gl = gl
+    this.colorSpace = setColorSpace(gl)
 
     // Required extensions for float textures
     gl.getExtension('EXT_color_buffer_float')
@@ -72,7 +82,7 @@ export class RenderPipeline implements Renderer {
 
     const compositeUniformNames = [
       'uOriginal', 'uAdjusted', 'uMask', 'uHasMask', 'uInvertMask',
-      'uSharpness', 'uRotation', 'uDirectSample', 'uFinalPass',
+      'uSharpness', 'uRotation', 'uDirectSample', 'uFinalPass', 'uSrgbOut',
       ...LAYER_UNIFORM_NAMES,
     ]
     this.cacheUniforms(this.compositeProgram, this.compositeUniforms, compositeUniformNames)
@@ -179,7 +189,7 @@ export class RenderPipeline implements Renderer {
     const numLayers = Math.min(this.maskTextures.length, maskLayerAdjustments.length)
 
     if (numLayers === 0) {
-      // No masks — single final composite (sRGB + sharpening only)
+      // No masks — single final composite (encoding + sharpening only)
       this.drawCompositePass(
         this.adjustFbo.texture, this.defaultMaskTexture,
         null, 0, adjustments.sharpness, rotationSteps, 1,
@@ -253,6 +263,7 @@ export class RenderPipeline implements Renderer {
     gl.uniform1i(this.compositeUniforms.get('uRotation')!, rotationSteps)
     gl.uniform1i(this.compositeUniforms.get('uDirectSample')!, 0)
     gl.uniform1i(this.compositeUniforms.get('uFinalPass')!, finalPass)
+    gl.uniform1i(this.compositeUniforms.get('uSrgbOut')!, this.colorSpace === 'srgb' ? 1 : 0)
 
     this.setLayerUniforms(this.compositeUniforms, maskAdj)
 
@@ -264,7 +275,7 @@ export class RenderPipeline implements Renderer {
     adjustments: GlobalAdjustments,
     maskLayerAdjustments: MaskAdjustments[],
     rotation: number = 0,
-  ): Promise<HTMLCanvasElement> {
+  ): Promise<SdrRender> {
     // A photo turned 90° or 270° exports at its turned size, and every pass
     // works at that size (the first pass turns it), so nothing is resampled.
     const turned = (Math.round(rotation / 90) % 4) % 2 !== 0
@@ -274,11 +285,7 @@ export class RenderPipeline implements Renderer {
     exportCanvas.width = outWidth
     exportCanvas.height = outHeight
 
-    const gl = exportCanvas.getContext('webgl2', {
-      alpha: false,
-      preserveDrawingBuffer: true,
-      premultipliedAlpha: false,
-    })
+    const gl = exportCanvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: false })
     if (!gl) throw new Error('WebGL 2 not available for export')
 
     gl.getExtension('EXT_color_buffer_float')
@@ -327,7 +334,7 @@ export class RenderPipeline implements Renderer {
     gl.bindVertexArray(vao)
 
     if (numLayers === 0) {
-      // No masks — finalize with sRGB + sharpening
+      // No masks — finalize with encoding + sharpening
       const defaultMask = createWhiteMaskTexture(gl)
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -369,17 +376,20 @@ export class RenderPipeline implements Renderer {
       }
     }
 
-    // Cleanup export resources. The drawing buffer is preserved, so the
-    // returned canvas stays encodable after the intermediates are freed.
-    for (const tex of exportMaskTextures) gl.deleteTexture(tex)
-    gl.deleteTexture(origTex)
-    gl.deleteFramebuffer(adjFbo.fbo)
-    gl.deleteTexture(adjFbo.texture)
-    gl.deleteProgram(adjProg)
-    gl.deleteProgram(compProg)
-    gl.deleteVertexArray(vao)
+    const data = new Uint8ClampedArray(outWidth * outHeight * 4)
+    gl.readPixels(0, 0, outWidth, outHeight, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    // Frees everything the export made, its canvas included.
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
 
-    return exportCanvas
+    // WebGL's first row is the bottom one.
+    const rowBytes = outWidth * 4
+    const row = new Uint8ClampedArray(rowBytes)
+    for (let top = 0, bottom = outHeight - 1; top < bottom; top++, bottom--) {
+      row.set(data.subarray(top * rowBytes, (top + 1) * rowBytes))
+      data.copyWithin(top * rowBytes, bottom * rowBytes, (bottom + 1) * rowBytes)
+      data.set(row, bottom * rowBytes)
+    }
+    return { data, width: outWidth, height: outHeight, colorSpace: this.colorSpace }
   }
 
   // Set all composite uniforms on a given program (for export context)
@@ -411,11 +421,12 @@ export class RenderPipeline implements Renderer {
     gl.uniform1i(gl.getUniformLocation(program, 'uRotation'), rotationSteps)
     gl.uniform1i(gl.getUniformLocation(program, 'uDirectSample'), 0)
     gl.uniform1i(gl.getUniformLocation(program, 'uFinalPass'), finalPass)
+    gl.uniform1i(gl.getUniformLocation(program, 'uSrgbOut'), this.colorSpace === 'srgb' ? 1 : 0)
 
     this.setLayerUniformsOnProgram(gl, program, maskAdj)
   }
 
-  // Render just the original with sRGB gamma (for before/after)
+  // Render just the original (for before/after)
   private renderOriginal(canvasWidth: number, canvasHeight: number, rotationSteps: number = 0): void {
     const gl = this.gl
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -442,6 +453,7 @@ export class RenderPipeline implements Renderer {
     gl.uniform1i(this.compositeUniforms.get('uRotation')!, rotationSteps)
     gl.uniform1i(this.compositeUniforms.get('uDirectSample')!, 1)
     gl.uniform1i(this.compositeUniforms.get('uFinalPass')!, 1)
+    gl.uniform1i(this.compositeUniforms.get('uSrgbOut')!, this.colorSpace === 'srgb' ? 1 : 0)
     this.setLayerUniforms(this.compositeUniforms, null)
 
     gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -470,7 +482,7 @@ export class RenderPipeline implements Renderer {
     const small = document.createElement('canvas')
     small.width = Math.max(1, Math.round(this.canvas.width * scale))
     small.height = Math.max(1, Math.round(this.canvas.height * scale))
-    const ctx = small.getContext('2d')
+    const ctx = small.getContext('2d', { colorSpace: this.colorSpace })
     if (!ctx) return null
     ctx.drawImage(this.canvas, 0, 0, small.width, small.height)
     return small.toDataURL('image/jpeg', 0.6)

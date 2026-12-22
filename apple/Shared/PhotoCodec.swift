@@ -1,5 +1,5 @@
 // RawRush — shared by the Mac and iPhone apps: photo decoding (every format
-// the OS reads, with HDR) and HDR JPEG encoding, with Core Image.
+// the OS reads, with HDR) and encoding, with Core Image and ImageIO.
 
 import CoreImage
 import CoreImage.CIFilterBuiltins
@@ -8,7 +8,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import WebKit
 
-// MARK: - Photo decoding and HDR encoding (Core Image)
+// MARK: - Photo decoding and encoding
 
 /// The page's own decoders can't read the JPEG XL inside ProRAW from recent
 /// iPhones, and never see a photo's HDR: the brighter-than-white highlights a
@@ -40,6 +40,10 @@ enum PhotoCodec {
     /// Looks are tuned for; smaller photos open at full size.
     static let maxPixels = 4032.0 * 3024.0
     static let linearSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+    /// The page works in Display P3: its SDR renders are Display P3 bytes and
+    /// its HDR ones linear Display P3 half floats.
+    static let displayP3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    static let linearP3 = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!
     static let context = CIContext(options: [
         .workingColorSpace: linearSRGB, .workingFormat: CIFormat.RGBAh, .cacheIntermediates: false,
     ])
@@ -183,18 +187,40 @@ enum PhotoCodec {
         if #available(macOS 15, iOS 18, *) { return true } else { return false }
     }
 
-    /// An edited HDR render (linear extended-sRGB RGBA half floats, rows top
-    /// to bottom) as a JPEG with a gain map: an SDR picture every app can show
+    /// An edited SDR render (RGBA bytes, rows top to bottom) as a JPEG or PNG
+    /// in its color space, with the original's details.
+    static func encode(_ pixels: Data, width: Int, height: Int, colorSpace: CGColorSpace, as type: UTType,
+                       quality: Double, details: PhotoDetails.Properties) throws -> Data {
+        guard width > 0, height > 0, pixels.count == width * height * 4, let provider = CGDataProvider(data: pixels as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                                  space: colorSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
+            throw Failure("The edited photo arrived incomplete.")
+        }
+        let file = NSMutableData()
+        var properties = details
+        properties[kCGImageDestinationLossyCompressionQuality] = min(1, max(0.1, quality))
+        guard let destination = CGImageDestinationCreateWithData(file, type.identifier as CFString, 1, nil) else {
+            throw Failure("RawRush can’t write this kind of photo.")
+        }
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw Failure("RawRush couldn’t write the photo.") }
+        return file as Data
+    }
+
+    /// An edited HDR render (linear Display P3 RGBA half floats, rows top to
+    /// bottom) as a JPEG with a gain map: an SDR picture every app can show
     /// (tone mapped by macOS), plus the gain map that brings back the HDR
-    /// highlights in Photos and other HDR-aware apps. Returns whether the
-    /// gain map was written (a render with nothing above SDR white gets none).
-    static func encodeHDRJPEG(_ pixels: Data, width: Int, height: Int, quality: Double) throws -> (Data, Bool) {
+    /// highlights in Photos and other HDR-aware apps. Display P3, with the
+    /// original's details. Returns whether the gain map was written (a render
+    /// with nothing above SDR white gets none).
+    static func encodeHDRJPEG(_ pixels: Data, width: Int, height: Int, quality: Double,
+                              details: PhotoDetails.Properties) throws -> (Data, Bool) {
         guard #available(macOS 15, iOS 18, *) else { throw Failure("Saving HDR photos needs macOS 15 or iOS 18 or later.") }
         guard width > 0, height > 0, pixels.count == width * height * 8 else { throw Failure("The HDR render arrived incomplete.") }
         let linear = CIImage(bitmapData: pixels, bytesPerRow: width * 8, size: CGSize(width: width, height: height),
-                             format: .RGBAh, colorSpace: linearSRGB)
+                             format: .RGBAh, colorSpace: linearP3)
         let headroom = peak(of: linear, in: linear.extent)
-        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
         var options: [CIImageRepresentationOption: Any] = [
             CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): min(1, max(0.1, quality)),
         ]
@@ -212,10 +238,61 @@ enum PhotoCodec {
             sdr = mapped
             options[.hdrImage] = hdr
         }
-        guard let jpeg = context.jpegRepresentation(of: sdr, colorSpace: sRGB, options: options) else {
+        guard let jpeg = context.jpegRepresentation(of: sdr.settingProperties(details), colorSpace: displayP3, options: options) else {
             throw Failure("RawRush couldn’t write the JPEG.")
         }
         return (jpeg, isHDR)
+    }
+}
+
+// MARK: - Photo details
+
+/// What an export keeps of the original photo's details (its metadata):
+/// capture date, camera, lens and exposure, location, caption and credit. The
+/// app reads them when it decodes a photo and gives the page an id for them,
+/// which the page sends along with that photo's exports.
+enum PhotoDetails {
+    typealias Properties = [CFString: Any]
+
+    /// The photos decoded last, newest at the end. PhotoCodec's queue only.
+    nonisolated(unsafe) private static var recent: [(id: String, properties: Properties)] = []
+
+    static func remember(_ photo: Data) -> String {
+        let id = UUID().uuidString
+        recent.append((id, read(photo)))
+        if recent.count > 8 { recent.removeFirst() }
+        return id
+    }
+
+    static func of(_ id: String) -> Properties { recent.last { $0.id == id }?.properties ?? read(Data()) }
+
+    /// Left out: what describes the original file rather than the photo (its
+    /// size, orientation, compression, colors, where the subject and faces
+    /// were) and the camera maker's own notes (its gain map, its Live Photo).
+    private static func read(_ photo: Data) -> Properties {
+        let source = CGImageSourceCreateWithData(photo as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        let all = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? Properties } ?? [:]
+        var kept: Properties = [:]
+        for group in [kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
+            kept[group] = all[group]
+        }
+        if var aux = all[kCGImagePropertyExifAuxDictionary] as? Properties {
+            aux["Regions" as CFString] = nil // where the faces were
+            kept[kCGImagePropertyExifAuxDictionary] = aux
+        }
+        var exif = all[kCGImagePropertyExifDictionary] as? Properties ?? [:]
+        for key in [kCGImagePropertyExifPixelXDimension, kCGImagePropertyExifPixelYDimension, kCGImagePropertyExifSubjectArea,
+                    kCGImagePropertyExifSubjectLocation, kCGImagePropertyExifCompressedBitsPerPixel,
+                    kCGImagePropertyExifComponentsConfiguration, kCGImagePropertyExifGamma, kCGImagePropertyExifMakerNote] {
+            exif[key] = nil
+        }
+        exif[kCGImagePropertyExifColorSpace] = 0xFFFF // not sRGB: the file's color profile says what
+        kept[kCGImagePropertyExifDictionary] = exif
+        let tiff = all[kCGImagePropertyTIFFDictionary] as? Properties ?? [:]
+        let photoKeys = [kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFSoftware, kCGImagePropertyTIFFDateTime,
+                         kCGImagePropertyTIFFArtist, kCGImagePropertyTIFFCopyright, kCGImagePropertyTIFFImageDescription]
+        kept[kCGImagePropertyTIFFDictionary] = tiff.filter { photoKeys.contains($0.key) }
+        return kept
     }
 }
 

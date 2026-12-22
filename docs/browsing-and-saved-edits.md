@@ -10,7 +10,7 @@ All of them end up in `loadFile` (`Toolbar.tsx`):
 | Finder (double-click, "Open With"), Dock drop, launch args | Swift `open(url, viewer: true)` → `__rawEditorOpenURL(…, viewer=true)`: the page switches to the photo viewer first |
 | File ▸ Open… (⌘O) | Swift `open(url)` → `__rawEditorOpenURL`, mode unchanged |
 | Arrow keys | Web posts ±1 → Swift `browse` → `__rawEditorOpenURL(…, browse=true)` |
-| Recent list | Mac app, save with a `path`: `openSavedPhoto` → Swift `open {path}` → `open(url)`, as from Finder; if the photo isn't there, an `NSOpenPanel` asks where it is now. Otherwise `RecentTab` / `RecentDropdown` ask for the file again, re-decode it, call `restoreImage` with the saved entry, then `markEditBaseline(fileSize)` |
+| Recent list | Mac app, save with a `path`: `openSavedPhoto` → Swift `open {path}` → `open(url)`, as from Finder; if the photo isn't there, an `NSOpenPanel` asks where it is now. Otherwise `RecentTab` / `RecentDropdown` ask for the file again, re-decode it, call `restoreImage` with the saved entry, then `markEditBaseline()` |
 
 Loads go through `enqueueLoad`: one at a time, and only the **newest** waiting
 request runs, so mashing the arrow key can't mix up pixels from two photos.
@@ -123,8 +123,9 @@ in both modes, so they stay in place when you switch.
 - **Autosave:** `Editor` debounces 2 s after any change to adjustments,
   masks, rotation or file, and calls `persistCurrentEdits`. `loadFile` also
   calls it before replacing a photo, so the last edit isn't lost when you flip
-  away within 2 s.
-- **Creating entries** (`src/utils/recent-edits.ts`): `markEditBaseline(fileSize)`
+  away within 2 s, and `Editor` calls it when the page is hidden (iOS may end
+  it then) and once when the page loads, for edits only the session still has.
+- **Creating entries** (`src/utils/recent-edits.ts`): `markEditBaseline()`
   records the photo's name, size and settings right after it loads.
   `persistCurrentEdits` updates the photo's existing entry; otherwise it
   creates one **only if the settings differ from that baseline**. So browsing
@@ -139,7 +140,10 @@ in both modes, so they stay in place when you switch.
   `openedAt`. In the Mac app, `put` adds the photo's `path` to its save when
   the app handed that photo (same name and size) to the page
   (`EditSaves.notePhoto`, from `load` and the file panel), so clicking it in
-  Recent reopens it from there. Removing one moves its save file to the Trash.
+  Recent reopens it from there. Removing one moves its save file to the Trash
+  (on the iPhone it's deleted). The row stays, with Undo, until the list
+  closes; Undo writes the save again. If the removed photo is the open one,
+  only another change saves it again.
 - Separately, `sessionStorage` (`raw-editor-session`) keeps the current edit
   across a page reload.
 

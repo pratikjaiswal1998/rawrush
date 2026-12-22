@@ -1,6 +1,7 @@
 import type { GlobalAdjustments, ImagePixels } from '../state/types'
 import type { MaskAdjustments } from '../masks/types'
-import { histogramOf, histogramOfHdr, SDR, type HdrOptions, type HdrRender, type HistogramData, type Renderer } from './renderer'
+import { canvasColorSpace, renderToCanvas } from './color-space'
+import { histogramOf, histogramOfHdr, SDR, type HdrOptions, type HdrRender, type HistogramData, type Renderer, type SdrRender } from './renderer'
 import shaderSource from './shaders/renderer.wgsl?raw'
 
 // Float32 pixels (the page's own decoders) → the half-float original.
@@ -41,6 +42,7 @@ interface PassOptions {
   outMode: number
   sharpness: number
   headroom: number
+  srgbOut: number
 }
 
 /**
@@ -55,6 +57,8 @@ interface PassOptions {
 export class GpuPipeline implements Renderer {
   readonly kind = 'webgpu' as const
   readonly hdrDisplay: boolean
+  /** The canvas's, and that of the SDR pictures. */
+  private colorSpace = canvasColorSpace
   /** Called if the GPU device is lost (not on destroy): make a new renderer. */
   onLost: (() => void) | null = null
 
@@ -116,7 +120,12 @@ export class GpuPipeline implements Renderer {
 
     // Asking for extended tone mapping and reading it back is how WebGPU
     // says whether this browser can show HDR on a canvas.
-    this.hdrDisplay = this.configure('hdr')
+    try {
+      this.hdrDisplay = this.configure('hdr')
+    } catch {
+      this.colorSpace = 'srgb' // this browser's WebGPU canvases can't be Display P3
+      this.hdrDisplay = this.configure('hdr')
+    }
     this.configure('sdr')
 
     const entries: GPUBindGroupLayoutEntry[] = [
@@ -150,7 +159,7 @@ export class GpuPipeline implements Renderer {
       this.context.configure({
         device: this.device,
         format: HALF,
-        colorSpace: 'srgb',
+        colorSpace: this.colorSpace,
         alphaMode: 'opaque',
         toneMapping: { mode: mode === 'hdr' ? 'extended' : 'standard' },
       })
@@ -276,18 +285,14 @@ export class GpuPipeline implements Renderer {
     maskLayerAdjustments: MaskAdjustments[],
     rotation: number = 0,
     hdr: HdrOptions = SDR,
-  ): Promise<HTMLCanvasElement> {
+  ): Promise<SdrRender> {
     const { width, height } = this.outputSize(rotation)
     const bytes = await this.renderToBytes(
       { adjustments, maskLayerAdjustments, rotation, showOriginal: false, hdr },
       { outMode: hdr.hdr ? OUT_EXTENDED : OUT_SDR, headroom: 1 },
       width, height, BYTES,
     )
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(bytes.buffer as ArrayBuffer), width, height), 0, 0)
-    return canvas
+    return { data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer), width, height, colorSpace: this.colorSpace }
   }
 
   async renderFullResHdr(
@@ -324,12 +329,8 @@ export class GpuPipeline implements Renderer {
   async previewDataUrl(maxSize: number): Promise<string | null> {
     const small = await this.renderSmall(maxSize)
     if (!small) return null
-    const canvas = document.createElement('canvas')
-    canvas.width = small.width
-    canvas.height = small.height
-    canvas.getContext('2d')!.putImageData(
-      new ImageData(new Uint8ClampedArray(small.bytes.buffer as ArrayBuffer), small.width, small.height), 0, 0)
-    return canvas.toDataURL('image/jpeg', 0.6)
+    const data = new Uint8ClampedArray(small.bytes.buffer as ArrayBuffer)
+    return renderToCanvas({ data, width: small.width, height: small.height, colorSpace: this.colorSpace }).toDataURL('image/jpeg', 0.6)
   }
 
   getImageDimensions(): { width: number; height: number } {
@@ -416,7 +417,9 @@ export class GpuPipeline implements Renderer {
   ): void {
     const original = this.original!
     const rotation = steps(frame.rotation)
-    const base = { rotation, hdr: frame.hdr.hdr ? 1 : 0, ...output }
+    // Linear renders (HDR exports, the histogram) are always Display P3.
+    const srgbOut = this.colorSpace === 'srgb' && output.outMode < OUT_LINEAR ? 1 : 0
+    const base = { rotation, hdr: frame.hdr.hdr ? 1 : 0, srgbOut, ...output }
     const composite = this.compositePipeline(format)
     let slot = 0
 
@@ -525,6 +528,7 @@ function packParams(layer: GlobalAdjustments | null, o: PassOptions): ArrayBuffe
   i[6] = o.outMode
   f[7] = o.sharpness
   f[8] = o.headroom
+  i[9] = o.srgbOut
   f[12] = layer?.exposure ?? 0
   f[13] = layer?.contrast ?? 0
   f[14] = layer?.highlights ?? 0

@@ -27,14 +27,14 @@ worker files. All processing is local; nothing is uploaded.
 
 | Path | Role |
 | --- | --- |
-| `src/components/` | UI: `Editor` (layout, shortcuts, arrow-key hook, autosave), `Toolbar` (Open, file loading, HDR button), `Canvas` (renderer canvas, zoom/pan, mask worker wiring, HDR/SDR badge), panels (`AdjustmentPanel`, `ColorGradingPanel`, `MaskPanel`, `ExportDialog`), `MaskOverlay` (drag handles), `Histogram`, `Recent*` |
+| `src/components/` | UI: `Editor` (layout, shortcuts, arrow-key hook, autosave), `Toolbar` (Open, file loading, HDR button), `Canvas` (renderer canvas, zoom/pan, mask worker wiring, HDR/SDR badge), `EditTools` (Undo, Redo, Rotate, Histogram and, on a touch screen, the ⋯ menu: in the toolbar, or on top of the bottom panel where the window is narrower than 768 px), panels (`AdjustmentPanel`, `ColorGradingPanel`, `MaskPanel`, `ExportDialog`), `MaskOverlay` (drag handles), `Histogram`, `Recent*` |
 | `src/state/` | Zustand stores: `editor-store.ts` (the edit), `hdr-store.ts` (HDR setting, screen, photo), `mode-store.ts` (photo viewer or editor); types (`GlobalAdjustments`, history) |
 | `src/raw/` | `decode-photo.ts` (which decoder), `native-decode.ts` (the Mac app's decoder and HDR JPEG writer); DNG/TIFF parsing, lossless JPEG decode, demosaic, color matrix, `raw-worker.ts` |
 | `src/engine/` | `Renderer` interface and `createRenderer`; `GpuPipeline` (WebGPU, WGSL in `shaders/renderer.wgsl`) and `RenderPipeline` (WebGL 2, GLSL in `shaders/`); shader compile and texture helpers |
 | `src/masks/` | Local Looks types, rasterizer (`shapes.ts`), `mask-worker.ts` |
 | `src/utils/` | `file-io` (file input, encode, download), `video-export`, `share` (the Mac share menu), `recent-files` (saved edits: files via the Mac app, IndexedDB in a browser), `recent-edits` |
 | `macos/` | `main.swift` wrapper, `Info.plist`, `make-icon.swift`, `build-app.sh` |
-| `apple/Shared/` | Swift shared by the Mac and iPhone apps: `WebAppServer.swift` (scheme handler), `PhotoCodec.swift` (decode/encode, formats, share files) |
+| `apple/Shared/` | Swift shared by the Mac and iPhone apps: `WebAppServer.swift` (scheme handler), `PhotoCodec.swift` (decode/encode, formats, share files), `SavedFiles.swift` (the JSON files for edits and presets) |
 | `ios/` | The iPhone/iPad app: `RawRush.xcodeproj` and `RawRush/` (see [ios-app.md](ios-app.md)) |
 
 ## State
@@ -43,20 +43,24 @@ worker files. All processing is local; nothing is uploaded.
 
 - the decoded image: `originalImage` (`ImagePixels`: linear RGBA, w×h×4, half
   floats in a `Uint16Array` from the Mac app or a `Float32Array`), size,
-  `fileName`. `swapImage` replaces only the pixels (the HDR switch);
+  `fileName`, `fileSize`. `swapImage` replaces only the pixels (the HDR switch);
 - `adjustments` (`GlobalAdjustments`: exposure, contrast, highlights, shadows,
   whites, blacks, temperature, tint, vibrance, saturation, 8-channel HSL,
   shadow/mid/highlight color grading, sharpness);
 - `masks` (Local Looks) and `activeMaskId`; `rotation` (0/90/180/270);
 - UI state (tab, zoom/pan, histogram, before/after, loading);
-- undo history: up to 50 snapshots of `{adjustments, masks}`. `pushHistory`
-  is called before discrete changes (add/remove mask, reset); slider drags
-  update state without pushing.
+- undo history: `past` and `future`, up to 50 steps of
+  `{adjustments, masks, rotation}`. Every change to those goes through `edit`,
+  which records what they were before the step's first change. `Editor` starts
+  a new step at every press and key (`startUndoStep`), so a slider's whole drag
+  is one Undo; changes made with one click (rotate, reset, adding a look) are
+  always a step of their own (`editStep`).
 
 The `persist` middleware writes only the settings (not pixels) to
-`sessionStorage` under `raw-editor-session`, so a reload keeps the edit but
-asks for the file again. `merge` fills in newer fields from defaults so old
-saves still load.
+`sessionStorage` under `raw-editor-session`, so a reload keeps the edit. The
+iPhone app then opens the photo again by itself ([ios-app.md](ios-app.md));
+elsewhere the page asks for the file. `merge` fills in newer fields from
+defaults so old saves still load.
 
 ## Threads
 

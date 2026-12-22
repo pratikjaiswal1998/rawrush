@@ -7,6 +7,9 @@
   <dict>
     <key>UIApplicationSupportsMultipleScenes</key><false/>
   </dict>
+  <!-- The photo that was open, for when iOS closed the app (SceneDelegate). -->
+  <key>NSUserActivityTypes</key>
+  <array><string>io.github.pratikjaiswal1998.rawrush.photo</string></array>
   <!-- "Open in RawRush" from Files, the share sheet and AirDrop. -->
   <key>LSSupportsOpeningDocumentsInPlace</key><false/>
   <key>CFBundleDocumentTypes</key>

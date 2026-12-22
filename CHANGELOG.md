@@ -6,8 +6,28 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
+### Added
+
+- iPhone and iPad: a ⋯ button for copying and pasting settings, presets and
+  Reset Adjustments, which needed a right-click.
+- iPhone and iPad: press and hold the photo to see the original, and double-tap
+  it to zoom in and back out.
+- iPhone and iPad: a photo that's only in iCloud shows how far it is, with
+  Cancel.
+
 ### Changed
 
+- iPhone: Undo, Redo, Rotate and the histogram are on the panel, above the
+  tabs. In the top bar they pushed View, Edit and Share off the screen.
+- A photo removed from Recent, or a deleted preset, has an Undo until the list
+  closes. On the iPhone its edits were gone for good at once.
+- Text is in Apple's own font. The apps no longer load a font from the
+  internet, which could leave them blank for minutes on a bad connection.
+- iPhone and iPad: RawRush keeps its copies of the last 20 photos instead of
+  40, clears old exports when it opens, and no longer stores photos opened from
+  other apps twice.
 - Videos in the Mac and iPhone apps are H.265, and Dolby Vision HDR (10-bit,
   profile 8.4, as iPhones record) when the photo is showing HDR. They were
   H.264 in SDR, with HDR photos looking washed out.
@@ -18,9 +38,29 @@ Notable changes to RawRush. The format follows
 - iPhone and iPad: the Export tab opens on "Save photo" (without the second
   preview), and the video options are folded under "Make a video", so a photo
   isn't exported as a video by mistake.
+- The editor works in Display P3. A saved edit with strong color changes (HSL,
+  Color Grading, Temperature) can look slightly different than before.
+- WebP export is only offered where the browser can write it. The apps and
+  Safari can't: they saved a PNG under a .webp name.
 
 ### Fixed
 
+- iPhone and iPad: when iOS closes RawRush in the background, or the editor
+  runs out of memory, the photo comes back with your last edit. It was closed,
+  and an edit made less than 2 seconds before was lost.
+- Undo and Redo go one step at a time and cover everything: sliders, rotating,
+  and moving, resizing or inverting a look. Redo brings back the last change.
+- A zoomed photo can't be moved off the screen any more.
+- A photo removed from Recent while it's open stays removed.
+- Sliders show their blue bar again, from the middle for settings that go both
+  ways.
+- Photos keep their Display P3 colors, on screen and in exports. iPhone photos
+  are Display P3, but RawRush cut them down to the smaller sRGB range, so the
+  strongest reds, oranges and greens came out duller than in Photos.
+- Exported and shared photos keep the original's details in the Mac and iPhone
+  apps: capture date, camera, lens, exposure, location, caption and credit.
+- HSL luminance leaves grays alone: the Red slider also changed every pure
+  gray, white and black.
 - Videos have their blurred, darkened background again in the Mac and iPhone
   apps, where it came out as a sharp second copy of the photo.
 
@@ -133,6 +173,7 @@ Apple Silicon Macs on macOS 14 or later. Masks are called Local Looks here.
 
 - Choosing a photo with Open could do nothing at all.
 
-[Unreleased]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/pratikjaiswal1998/rawrush/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/pratikjaiswal1998/rawrush/releases/tag/v1.0.0

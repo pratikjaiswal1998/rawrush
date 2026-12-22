@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RecentFile } from '../utils/recent-files'
+import { useEditorStore } from '../state/editor-store'
 import {
   applyLook,
   copyCurrentSettings,
@@ -11,6 +12,7 @@ import {
   pasteSettingsInto,
   revealPresetsFolder,
   saveCurrentAsPreset,
+  savePreset,
   type Preset,
 } from '../utils/presets'
 
@@ -24,10 +26,12 @@ export interface SettingsMenuState {
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const shortcut = (key: string) => (isMac ? `⌘${key}` : `Ctrl+${key}`)
+const isIOS = () => window.__rawRushApp?.platform === 'ios'
 
 /**
- * The right-click (two-finger click) menu on a photo: Copy Settings and Paste
- * Settings, one above the other, and on the open photo, presets too.
+ * A photo's settings menu, from a right-click (two-finger click) or, by touch,
+ * the ⋯ button: Copy Settings and Paste Settings, one above the other, and on
+ * the open photo, Reset and presets too.
  */
 export function SettingsMenu({ menu, onClose, onChanged }: {
   menu: SettingsMenuState
@@ -39,7 +43,8 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
   const [pos, setPos] = useState({ left: menu.x, top: menu.y })
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
-  const [presets, setPresets] = useState<Preset[] | null>(null)
+  // Deleted ones stay in the list, with an Undo, until the menu closes.
+  const [presets, setPresets] = useState<(Preset & { deleted?: boolean })[] | null>(null)
   const [presetsOpen, setPresetsOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const onPhoto = menu.target.kind === 'photo'
@@ -54,22 +59,22 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
       left: Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 4)),
       top: Math.max(4, Math.min(menu.y, window.innerHeight - r.height - 4)),
     })
-  }, [menu.x, menu.y, naming])
+  }, [menu.x, menu.y, naming, presetsOpen, presets])
 
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose()
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
     }
-    const onBlur = () => onClose()
-    document.addEventListener('mousedown', onDown, true)
+    const onBlur = () => { if (!isIOS()) onClose() } // there, the keyboard for a preset's name resizes the window
+    document.addEventListener('pointerdown', onDown, true)
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('blur', onBlur)
     window.addEventListener('resize', onBlur)
     return () => {
-      document.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('resize', onBlur)
@@ -103,11 +108,11 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
     } catch (e) { fail(e) }
   }
 
-  const remove = async (preset: Preset, e: React.MouseEvent) => {
-    e.stopPropagation()
+  const setDeleted = async (preset: Preset, deleted: boolean) => {
     try {
-      await deletePreset(preset.name)
-      setPresets(await listPresets())
+      if (deleted) await deletePreset(preset.name)
+      else await savePreset(preset)
+      setPresets((list) => list && list.map((p) => (p.name === preset.name ? { ...p, deleted } : p)))
     } catch (err) { fail(err) }
   }
 
@@ -154,6 +159,10 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
           </button>
           {onPhoto && (
             <>
+              <button className="ctx-item" role="menuitem" onClick={() => { useEditorStore.getState().resetAdjustments(); onClose() }}>
+                <span>Reset Adjustments</span>
+                <span className="ctx-key">R</span>
+              </button>
               <div className="ctx-sep" />
               <button className="ctx-item" role="menuitem" onClick={() => { setNaming(true); setError(null) }}>
                 <span>Save Settings as Preset…</span>
@@ -167,7 +176,7 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
                 onClick={() => setPresetsOpen(true)}
               >
                 <span>Presets</span>
-                <span className="ctx-key">▸</span>
+                <span className="ctx-arrow">▸</span>
                 {presetsOpen && (
                   <div className={`ctx-menu ctx-submenu${pos.left + 460 > window.innerWidth ? ' ctx-submenu--left' : ''}`} role="menu">
                     {presets === null ? (
@@ -175,18 +184,23 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
                     ) : presets.length === 0 ? (
                       <div className="ctx-empty">No presets yet</div>
                     ) : (
-                      presets.map((p) => (
+                      presets.map((p) => p.deleted ? (
+                        <div key={p.name} className="ctx-preset ctx-preset--deleted">
+                          <span className="ctx-item"><span className="ctx-preset-name">{p.name}</span></span>
+                          <button className="undo-btn" onClick={(e) => { e.stopPropagation(); void setDeleted(p, false) }}>Undo</button>
+                        </div>
+                      ) : (
                         <div key={p.name} className="ctx-preset">
                           <button className="ctx-item" role="menuitem" title={`Apply “${p.name}”`}
                             onClick={(e) => { e.stopPropagation(); applyLook(p); onClose() }}>
                             <span className="ctx-preset-name">{p.name}</span>
                           </button>
-                          <button className="ctx-preset-del" title={`Delete “${p.name}”`}
-                            onClick={(e) => void remove(p, e)}>×</button>
+                          <button className="ctx-preset-del" title={`Delete “${p.name}”`} aria-label={`Delete ${p.name}`}
+                            onClick={(e) => { e.stopPropagation(); void setDeleted(p, true) }}>×</button>
                         </div>
                       ))
                     )}
-                    {window.webkit?.messageHandlers?.rawRushSaves && (
+                    {window.webkit?.messageHandlers?.rawRushSaves && !isIOS() && (
                       <>
                         <div className="ctx-sep" />
                         <button className="ctx-item" role="menuitem"

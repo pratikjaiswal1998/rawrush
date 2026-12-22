@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 final class PhotoPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     private let onPick: (URL) -> Void
     private let onError: (String) -> Void
+    private weak var controller: UIViewController?
     init(onPick: @escaping (URL) -> Void, onError: @escaping (String) -> Void) {
         self.onPick = onPick
         self.onError = onError
@@ -15,6 +16,7 @@ final class PhotoPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
     /// Asks Photos or Files, from `controller`; `anchor` (points in its view)
     /// places the choice on iPad.
     func present(from controller: UIViewController, anchor: CGRect) {
+        self.controller = controller
         let choice = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
         choice.addAction(UIAlertAction(title: "Photos", style: .default) { [weak self, weak controller] _ in
             guard let self, let controller else { return }
@@ -58,19 +60,62 @@ final class PhotoPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
         else { onError("This item isn’t a photo RawRush can open."); return }
         let ext = type.preferredFilenameExtension ?? "jpg"
         let name = "\(provider.suggestedName ?? "Photo").\(ext)"
-        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { [weak self] url, error in
+        let note = PhotoLoadingNote()
+        note.progress = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
             // `url` is deleted when this returns: copy it first.
             let copy = url.flatMap { PhotoImports.copy($0, named: name) }
             DispatchQueue.main.async {
-                guard let self else { return }
-                if let copy { self.onPick(copy) } else { self.onError(error?.localizedDescription ?? "The photo couldn’t be loaded.") }
+                note.removeFromSuperview()
+                if note.progress?.isCancelled == true { return }
+                if let copy { self.onPick(copy); return }
+                NSLog("RawRush: Photos couldn’t hand over \(name): \(error?.localizedDescription ?? "no copy")")
+                self.onError("The photo couldn’t be loaded. If it’s only in iCloud, check your internet connection and try again.")
             }
         }
+        if let view = controller?.view { note.show(in: view) }
     }
 
     // MARK: UIDocumentPickerDelegate
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
         if let copy = PhotoImports.copy(url) { onPick(copy) } else { onError("The file couldn’t be opened.") }
+    }
+}
+
+/// Covers the editor while Photos hands over a photo, which can take a while
+/// when it's only in iCloud: how far it is, and a way out.
+private final class PhotoLoadingNote: UIView {
+    var progress: Progress? { didSet { bar.observedProgress = progress } }
+    private let bar = UIProgressView(progressViewStyle: .default)
+
+    func show(in view: UIView) {
+        frame = view.bounds
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(self) // from now on Open can't be tapped again
+
+        let label = UILabel()
+        label.text = "Getting the photo from Photos…"
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        let cancel = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Cancel") { [weak self] _ in
+            self?.progress?.cancel()
+            self?.removeFromSuperview()
+        })
+        let stack = UIStackView(arrangedSubviews: [label, bar, cancel])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            bar.widthAnchor.constraint(equalToConstant: 220),
+        ])
+        // A photo that's on the iPhone is there at once: no flash for it.
+        stack.alpha = 0
+        UIView.animate(withDuration: 0.2, delay: 0.5, options: .allowUserInteraction) {
+            stack.alpha = 1
+            self.backgroundColor = EditorViewController.background.withAlphaComponent(0.9)
+        }
     }
 }

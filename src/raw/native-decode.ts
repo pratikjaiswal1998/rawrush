@@ -1,3 +1,4 @@
+import type { HdrRender, SdrRender } from '../engine/renderer'
 import type { ImagePixels } from '../state/types'
 
 /** A decoded photo, ready for the renderer. */
@@ -13,9 +14,12 @@ export interface DecodedImage {
   hdr: boolean
   /** Brightest value in `data` (1 = SDR white). */
   peak: number
+  /** The app's id for the photo's details (capture date, camera, lens,
+   *  location…), which its exports keep. */
+  details?: string
 }
 
-/** Running inside the Mac app, which decodes photos with macOS (Core Image). */
+/** Running inside one of the apps, which decode and encode photos with the OS (Core Image). */
 export const hasNativeDecoder = (): boolean => !!window.__rawRushApp?.decode
 
 // Photos the app served from disk (Finder, File ▸ Open…, arrow keys), by the
@@ -61,6 +65,7 @@ export async function decodeNatively(file: File, hdr: boolean): Promise<DecodedI
     hdrAvailable: res.headers.get('X-HDR-Available') === '1',
     hdr: res.headers.get('X-HDR') === '1',
     peak: Number(res.headers.get('X-Peak')) || 1,
+    details: res.headers.get('X-Details') ?? undefined,
   }
 }
 
@@ -71,11 +76,32 @@ function bodyOf(data: Uint16Array | Uint8ClampedArray): ArrayBuffer {
   return (whole ? data.buffer : data.slice().buffer) as ArrayBuffer
 }
 
-/** Writes an HDR render as a JPEG with a gain map (the Mac app on macOS 15+, the iPhone app). */
-export async function encodeHdrJpeg(data: Uint16Array, width: number, height: number, quality: number): Promise<Blob> {
-  const res = await fetch(`/__encode-hdr?w=${width}&h=${height}&quality=${quality}`, { method: 'POST', body: bodyOf(data) })
+// The details of the photo on screen (DecodedImage.details).
+let shownDetails = ''
+
+/** Notes which photo's details the exports keep from now on. */
+export function exportDetailsOf(photo: DecodedImage): void {
+  shownDetails = photo.details ?? ''
+}
+
+async function encode(path: string, query: Record<string, string | number>, body: ArrayBuffer, type: string): Promise<Blob> {
+  const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]))
+  const res = await fetch(`${path}?${params}`, { method: 'POST', body })
   if (!res.ok) throw new Error((await res.text()) || `encoder answered ${res.status}`)
-  return new Blob([await res.arrayBuffer()], { type: 'image/jpeg' })
+  return new Blob([await res.arrayBuffer()], { type })
+}
+
+/** Writes an SDR render as a JPEG or PNG in its color space, with the photo's
+ *  details (the apps). `quality` is 0 to 1. */
+export function encodePhoto(photo: SdrRender, format: 'jpeg' | 'png', quality: number): Promise<Blob> {
+  const { data, width, height, colorSpace } = photo
+  return encode('/__encode', { w: width, h: height, space: colorSpace, format, quality, details: shownDetails }, bodyOf(data), `image/${format}`)
+}
+
+/** Writes an HDR render as a JPEG with a gain map, with the photo's details
+ *  (the Mac app on macOS 15+, the iPhone app). `quality` is 0 to 1. */
+export function encodeHdrJpeg({ data, width, height }: HdrRender, quality: number): Promise<Blob> {
+  return encode('/__encode-hdr', { w: width, h: height, quality, details: shownDetails }, bodyOf(data), 'image/jpeg')
 }
 
 /** How far above SDR white an HLG (Dolby Vision) video goes: 1000 / 203 nits. */
@@ -89,21 +115,18 @@ export const hasNativeVideo = (): boolean => !!window.__rawRushApp?.video
 
 /**
  * Makes a video of the photo with the app (apple/Shared/VideoEncoder.swift).
- * `data`: an HDR photo's linear half floats, for Dolby Vision within
- * VIDEO_HEADROOM (the app tone maps them for the SDR formats, like the SDR
- * picture in an HDR JPEG), or an SDR photo's sRGB bytes. `rect` is the photo's
- * place in the video's frame, in its pixels from the top left.
+ * `photo`: an HDR render, for Dolby Vision within VIDEO_HEADROOM (the app tone
+ * maps it for the SDR formats, like the SDR picture in an HDR JPEG), or an SDR
+ * one. `rect` is the photo's place in the video's frame, in its pixels from
+ * the top left.
  */
-export async function encodeVideo(
-  photo: { data: Uint16Array | Uint8ClampedArray; width: number; height: number },
+export function encodeVideo(
+  photo: HdrRender | SdrRender,
   video: { width: number; height: number; seconds: number; blur: boolean; codec: VideoCodec; rect: { x: number; y: number; w: number } },
 ): Promise<Blob> {
-  const query = new URLSearchParams({
-    w: String(photo.width), h: String(photo.height), hdr: photo.data instanceof Uint16Array ? '1' : '0',
-    vw: String(video.width), vh: String(video.height), seconds: String(video.seconds), blur: video.blur ? '1' : '0',
-    codec: video.codec, px: String(video.rect.x), py: String(video.rect.y), pw: String(video.rect.w),
-  })
-  const res = await fetch(`/__encode-video?${query}`, { method: 'POST', body: bodyOf(photo.data) })
-  if (!res.ok) throw new Error((await res.text()) || `encoder answered ${res.status}`)
-  return new Blob([await res.arrayBuffer()], { type: 'video/mp4' })
+  return encode('/__encode-video', {
+    w: photo.width, h: photo.height, ...('colorSpace' in photo ? { hdr: 0, space: photo.colorSpace } : { hdr: 1 }),
+    vw: video.width, vh: video.height, seconds: video.seconds, blur: video.blur ? 1 : 0,
+    codec: video.codec, px: video.rect.x, py: video.rect.y, pw: video.rect.w,
+  }, bodyOf(photo.data), 'video/mp4')
 }

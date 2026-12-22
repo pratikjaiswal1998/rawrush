@@ -2,7 +2,7 @@ import type { ImagePixels } from '../state/types'
 import { useEditorStore } from '../state/editor-store'
 import { useHdrStore, wantHdr } from '../state/hdr-store'
 import { SRGB_TO_LINEAR_LUT } from './dng-parser'
-import { decodeNatively, hasNativeDecoder, type DecodedImage } from './native-decode'
+import { decodeNatively, exportDetailsOf, hasNativeDecoder, type DecodedImage } from './native-decode'
 import type { WorkerResponse } from './raw-worker'
 
 // Opening a photo: the Mac app decodes it with macOS (native-decode.ts);
@@ -114,6 +114,7 @@ let shownFile: File | null = null
 /** Call right before putting a decoded photo in the editor store. */
 export function photoShown(file: File, result: DecodedImage): void {
   shownFile = file
+  exportDetailsOf(result)
   useHdrStore.getState().setPhoto({ available: result.hdrAvailable, decoded: result.hdr, peak: result.peak })
 }
 
@@ -127,6 +128,7 @@ export async function redecodeForHdr(): Promise<void> {
   if (!file || !hasNativeDecoder() || !hdr.available || wantHdr(hdr) === hdr.decoded) return
   const result = await decodeNatively(file, wantHdr(hdr))
   if (file !== shownFile) return // another photo opened meanwhile
+  exportDetailsOf(result)
   useHdrStore.getState().setPhoto({ available: result.hdrAvailable, decoded: result.hdr, peak: result.peak })
   useEditorStore.getState().swapImage(result.data, result.width, result.height)
 }

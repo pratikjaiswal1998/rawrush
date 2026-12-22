@@ -1,3 +1,7 @@
+import { renderToCanvas } from '../engine/color-space'
+import type { SdrRender } from '../engine/renderer'
+import { encodePhoto, hasNativeDecoder } from '../raw/native-decode'
+
 // The <input> must stay reachable until the picker closes. A detached input
 // that only its own onchange handler points to can be garbage-collected while
 // the native file picker is open; WebKit (Safari, the Mac app) then drops the
@@ -31,6 +35,9 @@ export function triggerFileInput(accept: string): Promise<File | null> {
 
 export type ImageFormat = 'jpeg' | 'png' | 'webp'
 
+/** WebKit (the apps, Safari) can't write WebP: asked for one, it gives a PNG. */
+export const canWriteWebP: boolean = document.createElement('canvas').toDataURL('image/webp').startsWith('data:image/webp')
+
 const FORMAT_MIME: Record<ImageFormat, string> = {
   jpeg: 'image/jpeg',
   png: 'image/png',
@@ -44,16 +51,14 @@ const FORMAT_EXT: Record<ImageFormat, string> = {
 }
 
 /**
- * Encode a canvas to a Blob at the requested format/quality.
- * PNG ignores quality (lossless).
+ * An image file of a render, at `quality` 10 to 100 (PNG ignores it: lossless).
+ * The apps write it themselves, which keeps the photo's details (capture date,
+ * camera, lens, location…); a browser's encoder drops them.
  */
-export function canvasToBlob(
-  canvas: HTMLCanvasElement,
-  format: ImageFormat,
-  quality: number,
-): Promise<Blob> {
+export function encodeImage(render: SdrRender, format: ImageFormat, quality: number): Promise<Blob> {
+  if (hasNativeDecoder() && format !== 'webp') return encodePhoto(render, format, quality / 100)
   return new Promise((resolve, reject) => {
-    canvas.toBlob(
+    renderToCanvas(render).toBlob(
       (blob) => blob ? resolve(blob) : reject(new Error('Canvas encode failed')),
       FORMAT_MIME[format],
       format === 'png' ? undefined : quality / 100,
@@ -78,15 +83,15 @@ export function downloadBlob(blob: Blob, filename: string): void {
 }
 
 /**
- * Encode + download a canvas as an image file.
+ * Encode + download a render as an image file.
  */
 export async function exportImage(
-  canvas: HTMLCanvasElement,
+  render: SdrRender,
   format: ImageFormat,
   quality: number,
   baseName = 'edited',
 ): Promise<void> {
-  const blob = await canvasToBlob(canvas, format, quality)
+  const blob = await encodeImage(render, format, quality)
   // The Mac app turns _v1 into the next free version in the folder.
   const filename = `${baseName}_v1.${FORMAT_EXT[format]}`
   downloadBlob(blob, filename)

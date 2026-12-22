@@ -10,7 +10,11 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
     private var picker: PhotoPicker?
     private var saves: EditSaves?
     private var pageLoaded = false
-    private var pendingOpens: [URL] = []
+    /// The photo in the editor. Whenever the page is loaded again, so is the photo.
+    private(set) var photo: URL?
+    private var pageLost = Date.distantPast
+    private var loadPageOnReturn = false
+    static let exportsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
     /// Where each export is being written, by download.
     private var downloadFiles: [ObjectIdentifier: URL] = [:]
 
@@ -43,7 +47,9 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         webView = WKWebView(frame: .zero, configuration: config)
+        #if DEBUG
         webView.isInspectable = true
+        #endif
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.isOpaque = false
@@ -70,6 +76,9 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         view = container
 
         schemeHandler.onShare = { [weak self] file, rect in self?.share([file], from: rect) }
+        for name in [UIScene.willEnterForegroundNotification, UIScene.didActivateNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(returned), name: name, object: nil)
+        }
         webView.load(URLRequest(url: URL(string: "\(appScheme)://\(appHost)\(basePath)index.html")!))
     }
 
@@ -103,10 +112,15 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         picker.present(from: self, anchor: anchor)
     }
 
-    /// Opens a local photo file in the editor (served to the page by token).
+    /// Opens a local photo file in the editor, once the page has loaded.
     func open(_ url: URL) {
+        photo = url
         saves?.notePhoto(url)
-        guard pageLoaded else { pendingOpens.append(url); return }
+        if pageLoaded { show(url) }
+    }
+
+    /// Hands a photo file to the page (served by token).
+    private func show(_ url: URL) {
         let token = schemeHandler.registerExternal(url)
         let args = String(data: try! JSONSerialization.data(withJSONObject: ["/__external/\(token)", url.lastPathComponent]), encoding: .utf8)!
         webView.evaluateJavaScript("""
@@ -140,9 +154,7 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageLoaded = true
         reportScreen()
-        let queued = pendingOpens
-        pendingOpens.removeAll()
-        queued.forEach(open)
+        if let photo { show(photo) }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -170,9 +182,24 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         download.delegate = self
     }
 
+    /// iOS ended the page, to free memory or because a photo needed too much of
+    /// it. Loads the page again; the photo comes back (didFinish) with its last
+    /// edits (persistCurrentEdits in src/utils/recent-edits.ts).
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        // A big photo can exhaust the web process: reload rather than show a blank page.
         pageLoaded = false
+        // Twice within a minute: the photo may be the reason, so not again.
+        if photo != nil, Date().timeIntervalSince(pageLost) < 60 {
+            photo = nil
+            showMessage("iOS closed this photo because it needed too much memory. Your edits are saved. You can open it again from Recent.")
+        }
+        pageLost = Date()
+        // Not while the app is off screen: iOS wants the memory for others then.
+        if view.window?.windowScene?.activationState == .background { loadPageOnReturn = true } else { webView.reload() }
+    }
+
+    @objc private func returned() {
+        guard loadPageOnReturn else { return }
+        loadPageOnReturn = false
         webView.reload()
     }
 
@@ -180,8 +207,7 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Exports", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = Self.exportsFolder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let name = suggestedFilename.isEmpty ? "Photo.jpg" : suggestedFilename.replacingOccurrences(of: "/", with: "_")
         let file = dir.appendingPathComponent(name)

@@ -15,9 +15,11 @@ uniform float uSharpness;     // 0 to 100 (only applied on final pass)
 uniform int uRotation;
 // When 1, uAdjusted is a raw texture (renderOriginal) and needs flip+rotation.
 uniform int uDirectSample;
-// When 1, apply sRGB gamma + sharpening (final output). When 0, output linear
+// When 1, encode + sharpen (final output). When 0, output linear
 // (intermediate ping-pong pass in multi-mask compositing).
 uniform int uFinalPass;
+// 1 = the canvas is sRGB (a browser without Display P3 ones).
+uniform int uSrgbOut;
 
 // Per-layer adjustment uniforms — same names as adjust.glsl so the shared
 // applyLayerAdjustments() helper works in both programs.
@@ -56,8 +58,15 @@ vec2 imageUv(vec2 screenUv) {
   return rotateUv(uv, uRotation);
 }
 
-// Linear → sRGB gamma.
-vec3 linearToSrgb(vec3 c) {
+const mat3 P3_TO_SRGB = mat3(
+  1.2249402, -0.0420570, -0.0196376,
+  -0.2249402, 1.0420570, -0.0786360,
+  0.0, 0.0, 1.0982736);
+
+// A linear Display P3 color as the canvas holds it, encoded (sRGB and Display
+// P3 share the curve).
+vec3 encodeOut(vec3 c) {
+  if (uSrgbOut > 0) c = max(P3_TO_SRGB * c, vec3(0.0));
   vec3 lo = c * 12.92;
   vec3 hi = 1.055 * pow(c, vec3(1.0/2.4)) - 0.055;
   return mix(lo, hi, step(vec3(0.0031308), c));
@@ -68,6 +77,7 @@ void main() {
   // Otherwise, uAdjusted is the FBO output → already correctly oriented.
   vec2 adjUv = (uDirectSample > 0) ? imageUv(vUv) : vUv;
   vec3 adjusted = texture(uAdjusted, adjUv).rgb;
+  if (uDirectSample > 0) adjusted = toP3(adjusted);
 
   // Branchless mask processing — avoids GLSL optimizer issues on some GPUs.
   // Mask data has row 0 at top, texture Y=0 at bottom → flip Y.
@@ -81,24 +91,24 @@ void main() {
   vec3 maskResult = applyLayerAdjustments(adjusted);
   vec3 blended = mix(adjusted, maskResult, maskStrength);
 
-  // Intermediate pass: output linear color directly (no sRGB, no sharpening).
+  // Intermediate pass: output linear color directly (no encoding, no sharpening).
   if (uFinalPass == 0) {
     fragColor = vec4(blended, 1.0);
     return;
   }
 
-  // Final pass: Convert to sRGB for display.
-  vec3 output_color = linearToSrgb(blended);
+  // Final pass: encode for display.
+  vec3 output_color = encodeOut(blended);
 
   // Simple sharpening (unsharp mask) — only on final pass.
   if (uSharpness > 0.0) {
     vec2 texelSize = 1.0 / vec2(textureSize(uAdjusted, 0));
     float sharp = uSharpness / 100.0 * 1.5;
     vec3 blur = vec3(0.0);
-    blur += linearToSrgb(texture(uAdjusted, adjUv + vec2(-texelSize.x, 0.0)).rgb);
-    blur += linearToSrgb(texture(uAdjusted, adjUv + vec2(texelSize.x, 0.0)).rgb);
-    blur += linearToSrgb(texture(uAdjusted, adjUv + vec2(0.0, -texelSize.y)).rgb);
-    blur += linearToSrgb(texture(uAdjusted, adjUv + vec2(0.0, texelSize.y)).rgb);
+    blur += encodeOut(texture(uAdjusted, adjUv + vec2(-texelSize.x, 0.0)).rgb);
+    blur += encodeOut(texture(uAdjusted, adjUv + vec2(texelSize.x, 0.0)).rgb);
+    blur += encodeOut(texture(uAdjusted, adjUv + vec2(0.0, -texelSize.y)).rgb);
+    blur += encodeOut(texture(uAdjusted, adjUv + vec2(0.0, texelSize.y)).rgb);
     blur *= 0.25;
     output_color = clamp(output_color + (output_color - blur) * sharp, 0.0, 1.0);
   }

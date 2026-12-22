@@ -4,6 +4,7 @@ import { triggerFileInput } from '../utils/file-io'
 import { getRecentFile, saveRecentFile } from '../utils/recent-files'
 import { markEditBaseline, persistCurrentEdits } from '../utils/recent-edits'
 import { RecentDropdown } from './RecentDropdown'
+import { HistoryButtons, PhotoButtons } from './EditTools'
 import { decodePhoto, photoShown, redecodeForHdr } from '../raw/decode-photo'
 import { hasNativeDecoder, rememberAppFile } from '../raw/native-decode'
 import { useHdrStore, wantHdr } from '../state/hdr-store'
@@ -61,12 +62,6 @@ export function Toolbar() {
   const [sharing, setSharing] = useState(false)
   const setImage = useEditorStore((s) => s.setImage)
   const setLoading = useEditorStore((s) => s.setLoading)
-  const undo = useEditorStore((s) => s.undo)
-  const redo = useEditorStore((s) => s.redo)
-  const historyIndex = useEditorStore((s) => s.historyIndex)
-  const historyLength = useEditorStore((s) => s.history.length)
-  const toggleHistogram = useEditorStore((s) => s.toggleHistogram)
-  const rotateImage = useEditorStore((s) => s.rotateImage)
   const hdrOn = useHdrStore(wantHdr)
   const rendererHdr = useHdrStore((s) => s.rendererHdr)
   const setHdrPref = useHdrStore((s) => s.setPref)
@@ -85,13 +80,15 @@ export function Toolbar() {
     if (!browse) setLoading(true)
 
     const storeBefore = useEditorStore.getState()
-    const isRestore = !browse && file.name === storeBefore.fileName && storeBefore.originalImage === null
+    const isRestore = !browse && file.name === storeBefore.fileName && file.size === storeBefore.fileSize
+      && storeBefore.originalImage === null
 
     const result = await decodePhoto(file)
 
     // The editor auto-saves 2 s after the last change: save the outgoing
-    // photo's latest edits now, before it's replaced. Saving must never keep
-    // the next photo from showing.
+    // photo's latest edits now, before it's replaced (or, if the page was
+    // loaded again and this is that photo, before they're looked up below).
+    // Saving must never keep the next photo from showing.
     await persistCurrentEdits().catch(() => {})
 
     // Every photo comes back with its saved edits, however it's opened.
@@ -99,13 +96,13 @@ export function Toolbar() {
     if (saved) {
       photoShown(file, result)
       useEditorStore.getState().restoreImage(result.data, result.width, result.height, saved)
-      markEditBaseline(file.size)
+      markEditBaseline()
       await saveRecentFile({ ...saved, handle: handle ?? saved.handle, openedAt: Date.now() }).catch(() => {})
       return
     }
 
     photoShown(file, result)
-    setImage(result.data, result.width, result.height, file.name)
+    setImage(result.data, result.width, result.height, file.name, file.size)
 
     let finalRotation = isRestore ? storeBefore.rotation : 0
     if (!isRestore) {
@@ -115,7 +112,7 @@ export function Toolbar() {
         finalRotation = autoRotation
       }
     }
-    markEditBaseline(file.size)
+    markEditBaseline()
     if (browse) return
 
     // Save/update recent entry
@@ -210,39 +207,9 @@ export function Toolbar() {
 
       <div className="toolbar-right">
         {/* Editing tools: the editor only. HDR, View/Edit and Share come last,
-            so they stay in place when you switch between viewer and editor. */}
-        {!viewer && <>
-        <button
-          className="toolbar-btn"
-          onClick={undo}
-          disabled={historyIndex < 0}
-          title="Undo (Z)"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M3 7v6h6" /><path d="M3 13a9 9 0 1 0 3-7.7L3 7" />
-          </svg>
-        </button>
-        <button
-          className="toolbar-btn"
-          onClick={redo}
-          disabled={historyIndex >= historyLength - 1}
-          title="Redo (X)"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ transform: 'scaleX(-1)' }}>
-            <path d="M3 7v6h6" /><path d="M3 13a9 9 0 1 0 3-7.7L3 7" />
-          </svg>
-        </button>
-        <button className="toolbar-btn" onClick={rotateImage} title="Rotate 90°">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M21 2v6h-6" /><path d="M21 8A9 9 0 0 0 6.67 5.27L3 9" /><path d="M3 22v-6h6" /><path d="M3 16a9 9 0 0 0 14.33 2.73L21 15" />
-          </svg>
-        </button>
-        <button className="toolbar-btn" onClick={toggleHistogram} title="Toggle histogram">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="3" y="12" width="4" height="8" /><rect x="10" y="6" width="4" height="14" /><rect x="17" y="2" width="4" height="18" />
-          </svg>
-        </button>
-        </>}
+            so they stay in place when you switch between viewer and editor.
+            On a phone the tools are on the panel instead (Editor.tsx). */}
+        {!viewer && <div className="toolbar-tools"><HistoryButtons /><PhotoButtons /></div>}
         {/* HDR needs the Mac app's decoder; a browser only gets SDR photos. */}
         {hasNativeDecoder() && <button
           className={`toolbar-btn toolbar-hdr${hdrOn ? ' toolbar-hdr--on' : ''}`}

@@ -1,5 +1,3 @@
-/* Inter font is preconnected + loaded via <link> tags in index.html to avoid blocking first paint */
-
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -31,6 +29,7 @@
   --danger-glow:    rgba(224, 82, 82, 0.20);
   --slider-track:   #2c2c36;
   --slider-fill:    #3b8ef0;
+  --slider-bar:     var(--slider-track); /* what a slider's bar is painted with (src/utils/slider-bar.ts) */
   --slider-thumb:   #e8e8ed;
   --slider-thumb-border: #161618;
   --radius-xs: 3px; --radius-sm: 6px; --radius-md: 8px;
@@ -46,13 +45,12 @@
   --shadow-md:  0 4px 12px rgba(0,0,0,0.5);
   --shadow-lg:  0 8px 24px rgba(0,0,0,0.6);
   --shadow-glass: 0 2px 16px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 14px;
   color: var(--text-primary);
   background: var(--bg-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: 'cv02','cv03','cv04','cv11';
 }
 
 html, body, #root {
@@ -87,14 +85,10 @@ input[type="range"] {
   appearance: none;
   width: 100%;
   height: 4px;
-  background: var(--slider-track);
+  background: var(--slider-bar);
   border-radius: var(--radius-pill);
   outline: none;
   cursor: pointer;
-  transition: background var(--t-fast);
-}
-input[type="range"]:hover {
-  background: var(--border-strong);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -148,12 +142,12 @@ input[type="range"]::-moz-range-thumb:hover {
   }
   input[type="range"]::-webkit-slider-runnable-track {
     height: 4px;
-    background: var(--slider-track);
+    background: var(--slider-bar);
     border-radius: var(--radius-pill);
   }
   input[type="range"]::-moz-range-track {
     height: 4px;
-    background: var(--slider-track);
+    background: var(--slider-bar);
     border-radius: var(--radius-pill);
   }
   input[type="range"]::-webkit-slider-thumb {

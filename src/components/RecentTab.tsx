@@ -65,7 +65,7 @@ export function RecentTab() {
       const result = await decodePhoto(file)
       photoShown(file, result)
       restoreImage(result.data, result.width, result.height, recent)
-      markEditBaseline(recent.fileSize)
+      markEditBaseline()
 
       // Bump openedAt and switch to editing
       await saveRecentFile({ ...recent, openedAt: Date.now() })

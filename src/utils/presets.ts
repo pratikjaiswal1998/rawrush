@@ -101,9 +101,7 @@ export function copySavedSettings(entry: RecentFile): void {
 /** Gives the open photo this look, as one step that Undo takes back. Its rotation stays. */
 export function applyLook(look: LookSettings): void {
   const store = useEditorStore.getState()
-  if (!store.originalImage) return
-  store.pushHistory()
-  useEditorStore.setState({ ...cleanLook(look, true), activeMaskId: null })
+  if (store.originalImage) store.applyLook(cleanLook(look, true))
 }
 
 /** Pastes the copied settings onto the open photo; false if nothing is copied. */
@@ -157,7 +155,11 @@ export async function listPresets(): Promise<Preset[]> {
 export async function saveCurrentAsPreset(name: string): Promise<void> {
   name = name.trim()
   if (!name) throw new Error('A preset needs a name.')
-  const look = currentLook()
+  await savePreset({ name, ...currentLook() })
+}
+
+export async function savePreset({ name, adjustments, masks }: Preset): Promise<void> {
+  const look = { adjustments, masks }
   const native = nativeSaves()
   if (native) {
     const file: PresetFile = { app: 'RawRush', kind: 'preset', version: 1, ...look }

@@ -8,6 +8,20 @@
 //   uShadowsHue, uShadowsSat, uMidtonesHue, uMidtonesSat,
 //   uHighlightsHue, uHighlightsSat
 
+// Colors, as in renderer.wgsl: the photo comes in as linear extended sRGB,
+// where a color outside sRGB has a channel below 0. Every step works in linear
+// Display P3 instead, and the picture goes out in Display P3.
+const mat3 SRGB_TO_P3 = mat3(
+  0.8224620, 0.0331942, 0.0170826,
+  0.1775380, 0.9668058, 0.0723974,
+  0.0, 0.0, 0.9105199);
+
+// Luminance of linear Display P3.
+const vec3 LUMA = vec3(0.2290, 0.6917, 0.0793);
+
+// The photo's linear extended sRGB → linear Display P3, clipped to it.
+vec3 toP3(vec3 c) { return max(SRGB_TO_P3 * c, vec3(0.0)); }
+
 vec3 rgbToHsl(vec3 c) {
   float maxC = max(c.r, max(c.g, c.b));
   float minC = min(c.r, min(c.g, c.b));
@@ -54,7 +68,7 @@ vec3 hslToRgb(vec3 hsl) {
 // Channel order (matches UI): R=0, O=1, Y=2, G=3, A=4, B=5, P=6, M=7
 void getHslChannelWeights(float hue, out float weights[8]) {
   for (int i = 0; i < 8; i++) weights[i] = 0.0;
-  float h = hue * 360.0;
+  float h = fract(hue) * 360.0; // a hue just below red can round up to 1
   float centers[8];
   centers[0] = 0.0;   // Red
   centers[1] = 30.0;  // Orange
@@ -87,8 +101,7 @@ vec3 applyTint(vec3 rgb, float hue, float strength) {
   return mix(rgb, rgb * tintColor * 2.0, strength * 0.3);
 }
 
-// Apply the full layer adjustment stack to a linear-space RGB color.
-// Input: linear. Output: linear.
+// Apply the full layer adjustment stack. Input and output: linear Display P3.
 vec3 applyLayerAdjustments(vec3 color) {
   // Exposure (linear space). exp2 is GPU-friendlier than pow(2.0, x).
   color *= exp2(uExposure);
@@ -105,7 +118,7 @@ vec3 applyLayerAdjustments(vec3 color) {
 
   // Convert to perceptual space for tone adjustments.
   vec3 gamma = pow(color, vec3(1.0 / 2.2));
-  float lum = dot(gamma, vec3(0.2126, 0.7152, 0.0722));
+  float lum = dot(gamma, LUMA);
 
   // Whites / Blacks / Highlights / Shadows (luminance-zoned offsets).
   gamma += smoothstep(0.5, 1.0, lum) * (uWhites / 200.0);
@@ -130,6 +143,9 @@ vec3 applyLayerAdjustments(vec3 color) {
     satShift += hslWeights[i] * uHslSat[i] / 100.0;
     lumShift += hslWeights[i] * uHslLum[i] / 100.0;
   }
+  // A gray has no hue (rounding gives it a random one): leave its brightness.
+  float chroma = max(gamma.r, max(gamma.g, gamma.b)) - min(gamma.r, min(gamma.g, gamma.b));
+  lumShift *= smoothstep(0.0, 0.04, chroma);
   hsl.x = fract(hsl.x + hueShift);
   hsl.y = clamp(hsl.y + satShift * hsl.y, 0.0, 1.0);
   hsl.z = clamp(hsl.z + lumShift * 0.5, 0.0, 1.0);
@@ -143,17 +159,17 @@ vec3 applyLayerAdjustments(vec3 color) {
   float vibAmount = vib * (1.0 - currentSat);
   // Gray must come from the *current* color — `lum` above predates the tone
   // curve and HSL stages, so reusing it would shift brightness, not saturation.
-  vec3 vibGray = vec3(dot(gamma, vec3(0.2126, 0.7152, 0.0722)));
+  vec3 vibGray = vec3(dot(gamma, LUMA));
   gamma = mix(vibGray, gamma, 1.0 + vibAmount);
 
   // Saturation (global).
   float sat = 1.0 + uSaturation / 100.0;
-  vec3 gray = vec3(dot(gamma, vec3(0.2126, 0.7152, 0.0722)));
+  vec3 gray = vec3(dot(gamma, LUMA));
   gamma = mix(gray, gamma, sat);
   gamma = clamp(gamma, 0.0, 1.0);
 
   // Color grading (split toning: shadows / midtones / highlights).
-  float lumAfter = dot(gamma, vec3(0.2126, 0.7152, 0.0722));
+  float lumAfter = dot(gamma, LUMA);
   float shadowWeight = 1.0 - smoothstep(0.0, 0.4, lumAfter);
   gamma = applyTint(gamma, uShadowsHue, uShadowsSat / 100.0 * shadowWeight);
   float midWeight = smoothstep(0.0, 0.3, lumAfter) * (1.0 - smoothstep(0.7, 1.0, lumAfter));

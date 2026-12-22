@@ -33,7 +33,8 @@ export function RecentDropdown() {
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
 
   const [open, setOpen] = useState(false)
-  const [files, setFiles] = useState<RecentFile[]>([])
+  // Removed ones stay in the list, with an Undo, until it closes.
+  const [files, setFiles] = useState<(RecentFile & { removed?: boolean })[]>([])
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   // Right-click on a photo in the list: copy its settings, or paste into it.
@@ -50,14 +51,14 @@ export function RecentDropdown() {
 
   useEffect(() => {
     if (!open) return
-    const handler = (e: MouseEvent) => {
+    const handler = (e: PointerEvent) => {
       const t = e.target as Element
       if (wrapRef.current && !wrapRef.current.contains(t) && !t.closest?.('.ctx-menu')) {
         setOpen(false)
       }
     }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
+    document.addEventListener('pointerdown', handler)
+    return () => document.removeEventListener('pointerdown', handler)
   }, [open])
 
   const handleReload = async (recent: RecentFile) => {
@@ -78,7 +79,7 @@ export function RecentDropdown() {
       const result = await decodePhoto(file)
       photoShown(file, result)
       restoreImage(result.data, result.width, result.height, recent)
-      markEditBaseline(recent.fileSize)
+      markEditBaseline()
       await saveRecentFile({ ...recent, openedAt: Date.now() })
       setActiveTab('light')
     } catch (e) {
@@ -89,10 +90,21 @@ export function RecentDropdown() {
     }
   }
 
-  const handleDelete = async (recent: RecentFile, e: React.MouseEvent) => {
-    e.stopPropagation()
-    await deleteRecentFile(recent.fileName, recent.fileSize)
-    void refresh()
+  const setRemoved = async (recent: RecentFile, removed: boolean) => {
+    try {
+      if (removed) {
+        await deleteRecentFile(recent.fileName, recent.fileSize)
+        // If it's the open photo, only another change saves it again.
+        const open = useEditorStore.getState()
+        if (open.fileName === recent.fileName && (open.fileSize ?? undefined) === recent.fileSize) markEditBaseline()
+      } else {
+        await saveRecentFile(recent)
+      }
+      setFiles((list) => list.map((f) =>
+        f.fileName === recent.fileName && f.fileSize === recent.fileSize ? { ...f, removed } : f))
+    } catch (e) {
+      alert(`Couldn’t ${removed ? 'remove' : 'bring back'} ${recent.fileName}: ${e instanceof Error ? e.message : e}`)
+    }
   }
 
   return (
@@ -113,7 +125,15 @@ export function RecentDropdown() {
           {files.length === 0 ? (
             <div className="recent-dd-empty">No recent files</div>
           ) : (
-            files.map((f) => (
+            files.map(({ removed, ...f }) => removed ? (
+              <div key={`${f.fileName} [${f.fileSize}]`} className="recent-dd-item recent-dd-item--removed">
+                <div className="recent-dd-load">
+                  <span className="recent-dd-name">{f.fileName}</span>
+                  <span className="recent-dd-time">Removed with its edits</span>
+                </div>
+                <button className="undo-btn" onClick={() => void setRemoved(f, false)}>Undo</button>
+              </div>
+            ) : (
               <div key={`${f.fileName} [${f.fileSize}]`} className="recent-dd-item"
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -129,8 +149,9 @@ export function RecentDropdown() {
                 </button>
                 <button
                   className="recent-dd-del"
-                  onClick={(e) => void handleDelete(f, e)}
-                  title="Remove from recent"
+                  onClick={() => void setRemoved(f, true)}
+                  title="Remove from Recent, with its edits"
+                  aria-label={`Remove ${f.fileName} and its edits`}
                 >
                   ×
                 </button>

@@ -8,7 +8,7 @@ import type { RecentFile } from '../utils/recent-files'
 
 interface EditorActions {
   // Image
-  setImage: (data: ImagePixels, width: number, height: number, fileName: string) => void
+  setImage: (data: ImagePixels, width: number, height: number, fileName: string, fileSize: number) => void
   restoreImage: (data: ImagePixels, width: number, height: number, recent: RecentFile) => void
   // Same photo, new pixels (its HDR or SDR version): edits, history and view stay.
   swapImage: (data: ImagePixels, width: number, height: number) => void
@@ -16,6 +16,7 @@ interface EditorActions {
   // Adjustments
   setAdjustment: <K extends keyof GlobalAdjustments>(key: K, value: GlobalAdjustments[K]) => void
   resetAdjustments: () => void
+  applyLook: (look: Pick<EditorState, 'adjustments' | 'masks'>) => void
 
   // Masks
   addMask: (shape: MaskShape) => void
@@ -34,27 +35,61 @@ interface EditorActions {
   // UI
   setActiveTab: (tab: AdjustmentTab) => void
   setShowBeforeAfter: (show: boolean) => void
-  setZoom: (zoom: number) => void
-  setPan: (x: number, y: number) => void
+  setView: (zoom: number, panX: number, panY: number) => void
   toggleHistogram: () => void
   setLoading: (loading: boolean) => void
 
   // History
-  pushHistory: () => void
   undo: () => void
   redo: () => void
 }
 
 export type EditorStore = EditorState & EditorActions
 
+// Undo goes back one step at a time. A step is every change to the edits since
+// startUndoStep was last called: each press and key does that (Editor.tsx), so
+// a slider's whole drag is one step, and so do the single changes below, like
+// adding a look or rotating.
+const MAX_STEPS = 50
+let inStep = false
+export function startUndoStep(): void { inStep = false }
+
 export const useEditorStore = create<EditorStore>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+  const edits = (): HistoryEntry => {
+    const { adjustments, masks, rotation } = get()
+    return { adjustments, masks, rotation }
+  }
+
+  // Every change to the edits goes through here. A step's first change
+  // records what the edits were before it.
+  const edit = (change: Partial<EditorState>) => {
+    if (inStep) { set(change); return }
+    inStep = true
+    set({ ...change, past: [...get().past, edits()].slice(-MAX_STEPS), future: [] })
+  }
+
+  // For what's one step by itself, however it was started.
+  const editStep = (change: Partial<EditorState>) => {
+    startUndoStep()
+    edit(change)
+    startUndoStep()
+  }
+
+  const goTo = (entry: HistoryEntry, past: HistoryEntry[], future: HistoryEntry[]) => {
+    startUndoStep()
+    const { activeMaskId } = get()
+    set({ ...entry, past, future, activeMaskId: entry.masks.some((m) => m.id === activeMaskId) ? activeMaskId : null })
+  }
+
+  return {
   // Initial state
   originalImage: null,
   imageWidth: 0,
   imageHeight: 0,
   fileName: null,
+  fileSize: null,
   adjustments: { ...DEFAULT_ADJUSTMENTS },
   masks: [],
   activeMaskId: null,
@@ -66,14 +101,15 @@ export const useEditorStore = create<EditorStore>()(
   panY: 0,
   showHistogram: false,
   isLoading: false,
-  historyIndex: -1,
-  history: [],
+  past: [],
+  future: [],
 
   // Actions
-  setImage: (data, width, height, fileName) => {
+  setImage: (data, width, height, fileName, fileSize) => {
     const state = get()
+    startUndoStep()
     // Restore: same file re-opened after a reload (image was null, fileName already saved)
-    const isRestore = fileName === state.fileName && state.originalImage === null
+    const isRestore = fileName === state.fileName && fileSize === state.fileSize && state.originalImage === null
     if (isRestore) {
       set({ originalImage: data, imageWidth: width, imageHeight: height })
     } else {
@@ -82,11 +118,12 @@ export const useEditorStore = create<EditorStore>()(
         imageWidth: width,
         imageHeight: height,
         fileName,
+        fileSize,
         adjustments: { ...DEFAULT_ADJUSTMENTS },
         masks: [],
         activeMaskId: null,
-        history: [],
-        historyIndex: -1,
+        past: [],
+        future: [],
         rotation: 0,
         zoom: 1,
         panX: 0,
@@ -96,6 +133,7 @@ export const useEditorStore = create<EditorStore>()(
   },
 
   restoreImage: (data, width, height, recent) => {
+    startUndoStep()
     // Merge defaults in so older saves without HSL/color-grading fields
     // still load cleanly with the expanded adjustment stack.
     set({
@@ -103,6 +141,7 @@ export const useEditorStore = create<EditorStore>()(
       imageWidth: width,
       imageHeight: height,
       fileName: recent.fileName,
+      fileSize: recent.fileSize ?? null,
       adjustments: { ...DEFAULT_ADJUSTMENTS, ...recent.adjustments },
       masks: recent.masks.map((m) => ({
         ...m,
@@ -112,8 +151,8 @@ export const useEditorStore = create<EditorStore>()(
       })),
       activeMaskId: null,
       rotation: recent.rotation,
-      history: [],
-      historyIndex: -1,
+      past: [],
+      future: [],
       zoom: 1,
       panX: 0,
       panY: 0,
@@ -125,16 +164,12 @@ export const useEditorStore = create<EditorStore>()(
   },
 
   setAdjustment: (key, value) => {
-    const state = get()
-    set({
-      adjustments: { ...state.adjustments, [key]: value },
-    })
+    edit({ adjustments: { ...get().adjustments, [key]: value } })
   },
 
-  resetAdjustments: () => {
-    get().pushHistory()
-    set({ adjustments: { ...DEFAULT_ADJUSTMENTS } })
-  },
+  resetAdjustments: () => editStep({ adjustments: { ...DEFAULT_ADJUSTMENTS } }),
+
+  applyLook: (look) => editStep({ ...look, activeMaskId: null }),
 
   addMask: (shape) => {
     const id = `mask_${Date.now()}`
@@ -145,10 +180,8 @@ export const useEditorStore = create<EditorStore>()(
       enabled: true,
       adjustments: { ...DEFAULT_MASK_ADJUSTMENTS },
     }
-    const state = get()
-    state.pushHistory()
-    set({
-      masks: [...state.masks, mask],
+    editStep({
+      masks: [...get().masks, mask],
       activeMaskId: id,
       activeTab: 'masks',
     })
@@ -156,8 +189,7 @@ export const useEditorStore = create<EditorStore>()(
 
   removeMask: (id) => {
     const state = get()
-    state.pushHistory()
-    set({
+    editStep({
       masks: state.masks.filter((m) => m.id !== id),
       activeMaskId: state.activeMaskId === id ? null : state.activeMaskId,
     })
@@ -166,27 +198,24 @@ export const useEditorStore = create<EditorStore>()(
   setActiveMask: (id) => set({ activeMaskId: id }),
 
   updateMaskShape: (id, shapeUpdate) => {
-    const state = get()
-    set({
-      masks: state.masks.map((m) =>
+    edit({
+      masks: get().masks.map((m) =>
         m.id === id ? { ...m, shape: { ...m.shape, ...shapeUpdate } } : m,
       ),
     })
   },
 
   toggleMaskInvert: (id) => {
-    const state = get()
-    set({
-      masks: state.masks.map((m) =>
+    editStep({
+      masks: get().masks.map((m) =>
         m.id === id ? { ...m, inverted: !m.inverted } : m,
       ),
     })
   },
 
   toggleMaskEnabled: (id) => {
-    const state = get()
-    set({
-      masks: state.masks.map((m) =>
+    editStep({
+      masks: get().masks.map((m) =>
         m.id === id ? { ...m, enabled: !m.enabled } : m,
       ),
     })
@@ -196,7 +225,6 @@ export const useEditorStore = create<EditorStore>()(
     const state = get()
     const source = state.masks.find((m) => m.id === id)
     if (!source) return
-    state.pushHistory()
     const newId = `mask_${Date.now()}`
     const copy: Mask = {
       ...source,
@@ -204,23 +232,20 @@ export const useEditorStore = create<EditorStore>()(
       shape: { ...source.shape, x: source.shape.x + 0.05, y: source.shape.y + 0.05 },
       adjustments: { ...source.adjustments },
     }
-    set({
+    editStep({
       masks: [...state.masks, copy],
       activeMaskId: newId,
     })
   },
 
   clearAllMasks: () => {
-    const state = get()
-    if (state.masks.length === 0) return
-    state.pushHistory()
-    set({ masks: [], activeMaskId: null })
+    if (get().masks.length === 0) return
+    editStep({ masks: [], activeMaskId: null })
   },
 
   updateMaskAdjustment: (id, key, value) => {
-    const state = get()
-    set({
-      masks: state.masks.map((m) =>
+    edit({
+      masks: get().masks.map((m) =>
         m.id === id
           ? { ...m, adjustments: { ...m.adjustments, [key]: value } }
           : m,
@@ -228,53 +253,25 @@ export const useEditorStore = create<EditorStore>()(
     })
   },
 
-  rotateImage: () => {
-    const state = get()
-    set({ rotation: (state.rotation + 90) % 360 })
-  },
+  rotateImage: () => editStep({ rotation: (get().rotation + 90) % 360 }),
 
   setActiveTab: (tab) => set({ activeTab: tab }),
   setShowBeforeAfter: (show) => set({ showBeforeAfter: show }),
-  setZoom: (zoom) => set({ zoom: Math.max(0.1, Math.min(10, zoom)) }),
-  setPan: (x, y) => set({ panX: x, panY: y }),
+  setView: (zoom, panX, panY) => set({ zoom, panX, panY }),
   toggleHistogram: () => set((s) => ({ showHistogram: !s.showHistogram })),
   setLoading: (loading) => set({ isLoading: loading }),
 
-  pushHistory: () => {
-    const state = get()
-    const entry: HistoryEntry = {
-      adjustments: { ...state.adjustments },
-      masks: state.masks.map((m) => ({ ...m, shape: { ...m.shape }, adjustments: { ...m.adjustments } })),
-    }
-    const newHistory = state.history.slice(0, state.historyIndex + 1)
-    newHistory.push(entry)
-    // Keep max 50 entries
-    if (newHistory.length > 50) newHistory.shift()
-    set({ history: newHistory, historyIndex: newHistory.length - 1 })
-  },
-
   undo: () => {
-    const state = get()
-    if (state.historyIndex < 0) return
-    const entry = state.history[state.historyIndex]
-    set({
-      adjustments: { ...entry.adjustments },
-      masks: entry.masks.map((m) => ({ ...m })),
-      historyIndex: state.historyIndex - 1,
-    })
+    const { past, future } = get()
+    if (past.length) goTo(past[past.length - 1], past.slice(0, -1), [...future, edits()])
   },
 
   redo: () => {
-    const state = get()
-    if (state.historyIndex >= state.history.length - 1) return
-    const entry = state.history[state.historyIndex + 1]
-    set({
-      adjustments: { ...entry.adjustments },
-      masks: entry.masks.map((m) => ({ ...m })),
-      historyIndex: state.historyIndex + 1,
-    })
+    const { past, future } = get()
+    if (future.length) goTo(future[future.length - 1], [...past, edits()], future.slice(0, -1))
   },
-    }),
+  }
+    },
     {
       name: 'raw-editor-session',
       storage: createJSONStorage(() => sessionStorage),
@@ -285,6 +282,7 @@ export const useEditorStore = create<EditorStore>()(
         activeMaskId: state.activeMaskId,
         rotation: state.rotation,
         fileName: state.fileName,
+        fileSize: state.fileSize,
         activeTab: state.activeTab,
         showHistogram: state.showHistogram,
       }),
