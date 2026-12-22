@@ -133,24 +133,15 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
-    /// `<folder>/<file>.json`, with the name made safe for a file name.
-    private func fileURL(_ body: [String: Any], in folder: URL = EditSaves.folder) throws -> URL {
-        guard var name = body["file"] as? String, !name.isEmpty else { throw CocoaError(.fileNoSuchFile) }
-        name = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
-        while name.hasPrefix(".") { name.removeFirst() }
-        while name.utf8.count > 240 { name.removeLast() }
-        return folder.appendingPathComponent(name + ".json")
-    }
-
     private func handle(_ op: String, _ body: [String: Any]) throws -> Any {
         let fm = FileManager.default
         switch op {
         case "get":
-            let url = try fileURL(body)
+            let url = try SavedFiles.url(named: body["file"], in: Self.folder)
             guard fm.fileExists(atPath: url.path) else { return NSNull() }
             return try String(contentsOf: url, encoding: .utf8)
         case "put":
-            let url = try fileURL(body)
+            let url = try SavedFiles.url(named: body["file"], in: Self.folder)
             guard var json = body["json"] as? String else { throw CocoaError(.coderInvalidValue) }
             if body["ifAbsent"] as? Bool == true, fm.fileExists(atPath: url.path) { return false }
             if let file = body["file"] as? String, let path = photoPaths[file] { json = Self.json(json, withPath: path) }
@@ -161,7 +152,7 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             }
             return true
         case "delete", "trash":
-            let url = try fileURL(body)
+            let url = try SavedFiles.url(named: body["file"], in: Self.folder)
             guard fm.fileExists(atPath: url.path) else { return false }
             if op == "trash" { try fm.trashItem(at: url, resultingItemURL: nil) } else { try fm.removeItem(at: url) }
             return true
@@ -173,36 +164,13 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             return found
         case "recent":
             // The most recently opened or edited, newest first.
-            let limit = (body["limit"] as? NSNumber)?.intValue ?? 10
-            let key = URLResourceKey.contentModificationDateKey
-            guard let urls = try? fm.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [key],
-                                                         options: [.skipsHiddenFiles]) else { return [String]() }
-            let dated = urls.filter { $0.pathExtension == "json" }.map {
-                ($0, (try? $0.resourceValues(forKeys: [key]).contentModificationDate) ?? .distantPast)
-            }
-            return dated.sorted { $0.1 > $1.1 }.prefix(limit)
-                .compactMap { try? String(contentsOf: $0.0, encoding: .utf8) }
+            return SavedFiles.newest((body["limit"] as? NSNumber)?.intValue ?? 10, in: Self.folder)
         case "presetList":
-            // Every preset's JSON; the page sorts them and reads their names.
-            guard let urls = try? fm.contentsOfDirectory(at: Self.presetsFolder, includingPropertiesForKeys: nil,
-                                                         options: [.skipsHiddenFiles]) else { return [String]() }
-            return urls.filter { $0.pathExtension.lowercased() == "json" }.compactMap { url -> String? in
-                guard let json = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-                // The file's name is the preset's name, also for files added by hand.
-                guard var object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
-                else { return nil }
-                object["name"] = url.deletingPathExtension().lastPathComponent
-                guard let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
-                return String(decoding: data, as: UTF8.self)
-            }
+            return SavedFiles.presets(in: Self.presetsFolder)
         case "presetPut":
-            let url = try fileURL(body, in: Self.presetsFolder)
-            guard let json = body["json"] as? String else { throw CocoaError(.coderInvalidValue) }
-            try fm.createDirectory(at: Self.presetsFolder, withIntermediateDirectories: true)
-            try Data(json.utf8).write(to: url, options: .atomic)
-            return url.deletingPathExtension().lastPathComponent
+            return try SavedFiles.putPreset(body, in: Self.presetsFolder)
         case "presetTrash":
-            let url = try fileURL(body, in: Self.presetsFolder)
+            let url = try SavedFiles.url(named: body["file"], in: Self.presetsFolder)
             guard fm.fileExists(atPath: url.path) else { return false }
             try fm.trashItem(at: url, resultingItemURL: nil)
             return true
