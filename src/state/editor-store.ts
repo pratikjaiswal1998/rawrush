@@ -164,6 +164,7 @@ export const useEditorStore = create<EditorStore>()(
   },
 
   setAdjustment: (key, value) => {
+    if (get().adjustments[key] === value) return // nothing to undo
     edit({ adjustments: { ...get().adjustments, [key]: value } })
   },
 
@@ -244,6 +245,7 @@ export const useEditorStore = create<EditorStore>()(
   },
 
   updateMaskAdjustment: (id, key, value) => {
+    if (get().masks.find((m) => m.id === id)?.adjustments[key] === value) return
     edit({
       masks: get().masks.map((m) =>
         m.id === id

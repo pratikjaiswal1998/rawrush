@@ -74,7 +74,9 @@ iOS 18 or later, iPhone and iPad.
 - **Touch.** Drag and pinch move and zoom the photo, a double tap zooms in and
   back out, and holding it shows the original (`Canvas`). The ⋯ button opens
   what's a right-click on the Mac: copy and paste settings, presets and Reset
-  Adjustments (`SettingsMenu`).
+  Adjustments (`SettingsMenu`). In the bottom panel Color Grading is one wheel
+  with a dot for each range, sized to fit without scrolling (`GradingWheel`);
+  the sidebar on wider screens has the Mac's three wheels.
 - **HDR** follows the screen's `potentialEDRHeadroom`: iPhones with an XDR
   display show HDR; the simulator reports SDR. WebGPU (HDR) needs iOS 26; on
   older iOS the WebGL renderer shows SDR.

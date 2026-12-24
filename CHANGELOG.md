@@ -6,6 +6,13 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- iPhone: Color Grading is one wheel with a dot each for shadows, midtones and
+  highlights, also in Local Looks. Pull a dot toward a color, and farther out
+  for more of it. Hue and Amount are beside the wheel, so there's nothing to
+  scroll.
+
 ## [2.0.0] - 2026-12-23
 
 ### Added
