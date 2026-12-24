@@ -6,6 +6,8 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-25
+
 ### Changed
 
 - iPhone: Color Grading is one wheel with a dot each for shadows, midtones and
@@ -190,7 +192,8 @@ Apple Silicon Macs on macOS 14 or later. Masks are called Local Looks here.
 
 - Choosing a photo with Open could do nothing at all.
 
-[Unreleased]: https://github.com/pratikjaiswal1998/rawrush/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/pratikjaiswal1998/rawrush/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/pratikjaiswal1998/rawrush/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/pratikjaiswal1998/rawrush/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/pratikjaiswal1998/rawrush/releases/tag/v1.0.0

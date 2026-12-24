@@ -109,7 +109,9 @@ An iPhone and iPad version (iOS 18 or later) is in development, in the same
 repo so it stays in step with the Mac app: the same editor, with photos opened
 from Photos (ProRAW stays RAW, HDR stays HDR) or Files, and the share sheet to
 save or send. Hold the photo to see the original, double-tap to zoom, and use
-the ⋯ button to copy, paste or save a look. There's no download for it yet; build it from
+the ⋯ button to copy, paste or save a look. Color Grading is one wheel there:
+pull its dots toward the colors you want in the shadows, midtones and
+highlights. There's no download for it yet; build it from
 `ios/RawRush.xcodeproj` in Xcode. See [docs/ios-app.md](docs/ios-app.md).
 
 ## Privacy

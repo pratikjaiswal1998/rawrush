@@ -5,7 +5,7 @@ editor (WebGPU, or WebGL 2 where WebGPU is missing) runs inside a small native
 Swift app (a `WKWebView`) that also decodes photos with macOS. These pages
 describe how it works. They were written against `main` at commit `2cd070d`
 ("Name the app RawRush; masks become Local Looks") and updated for
-2.0.0.
+2.1.0.
 
 | Page | What it covers |
 | --- | --- |
@@ -23,4 +23,4 @@ These points are likely to change; check the code:
 
 - **HDR beyond JPEG and video.** HDR exports are JPEG (gain map) and Dolby
   Vision video. HEIC or AVIF HDR export may be added.
-- **Version.** Docs describe 2.0.0 (`MAC_VERSION` in `macos/build-app.sh`).
+- **Version.** Docs describe 2.1.0 (`MAC_VERSION` in `macos/build-app.sh`).
