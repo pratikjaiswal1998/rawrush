@@ -27,7 +27,7 @@ worker files. All processing is local; nothing is uploaded.
 
 | Path | Role |
 | --- | --- |
-| `src/components/` | UI: `Editor` (layout, shortcuts, arrow-key hook, autosave), `Toolbar` (Open, file loading, HDR button), `Canvas` (renderer canvas, zoom/pan, mask worker wiring, HDR/SDR badge), `EditTools` (Undo, Redo, Rotate, Histogram and, on a touch screen, the ⋯ menu: in the toolbar, or on top of the bottom panel where the window is narrower than 768 px), panels (`AdjustmentPanel`, `ColorGradingPanel`, `MaskPanel`, `ExportDialog`), `MaskOverlay` (drag handles), `Histogram`, `Recent*` |
+| `src/components/` | UI: `Editor` (layout, shortcuts, arrow-key hook, autosave), `Toolbar` (Open, file loading, HDR button), `Canvas` (renderer canvas, zoom/pan, mask worker wiring, HDR/SDR badge), `EditTools` (Undo, Redo, Rotate, Histogram and, on a touch screen, the ⋯ menu: in the toolbar, or on top of the bottom panel where the window is narrower than 768 px), panels (`AdjustmentPanel`, `ColorGradingPanel`, `GradingWheel`, `MaskPanel`, `ExportDialog`), `MaskOverlay` (drag handles), `Histogram`, `Recent*` |
 | `src/state/` | Zustand stores: `editor-store.ts` (the edit), `hdr-store.ts` (HDR setting, screen, photo), `mode-store.ts` (photo viewer or editor); types (`GlobalAdjustments`, history) |
 | `src/raw/` | `decode-photo.ts` (which decoder), `native-decode.ts` (the Mac app's decoder and HDR JPEG writer); DNG/TIFF parsing, lossless JPEG decode, demosaic, color matrix, `raw-worker.ts` |
 | `src/engine/` | `Renderer` interface and `createRenderer`; `GpuPipeline` (WebGPU, WGSL in `shaders/renderer.wgsl`) and `RenderPipeline` (WebGL 2, GLSL in `shaders/`); shader compile and texture helpers |

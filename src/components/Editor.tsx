@@ -8,6 +8,7 @@ import { AdjustmentPanel } from './AdjustmentPanel'
 import { ColorGradingPanel } from './ColorGradingPanel'
 import { MaskPanel } from './MaskPanel'
 import { ExportDialog } from './ExportDialog'
+import { SidebarSection } from './SidebarSection'
 import { HistoryButtons, PhotoButtons } from './EditTools'
 import { persistCurrentEdits } from '../utils/recent-edits'
 import { copyCurrentSettings, pasteSettings } from '../utils/presets'
@@ -46,7 +47,8 @@ export function Editor() {
   const editorRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ startY: number; startH: number } | null>(null)
-  const [bottomHeight, setBottomHeight] = useState<number | null>(null) // null = default CSS
+  // null = default CSS. It rests in dvh, not px: px would not fit once the phone is turned.
+  const [bottomHeight, setBottomHeight] = useState<number | string | null>(null)
 
   // Mirror the bottom sheet's height into --sheet-inset so .editor-main can
   // reserve canvas space for it up to a cap (see App.css) — beyond the cap
@@ -90,19 +92,17 @@ export function Editor() {
     const el = bottomRef.current
     if (!el) return
     el.style.transition = ''
-    // Snap to nearest: collapsed, mid (38vh), expanded (65vh)
+    // Snap to nearest: collapsed, mid, expanded
     const vh = viewportHeight()
     const h = el.offsetHeight
     const collapsed = collapsedHeight(el)
-    const mid = vh * 0.38
-    const expanded = vh * 0.65
-    const dists = [
-      { h: collapsed, d: Math.abs(h - collapsed) },
-      { h: mid, d: Math.abs(h - mid) },
-      { h: expanded, d: Math.abs(h - expanded) },
+    const stops = [
+      { to: collapsed, d: Math.abs(h - collapsed) },
+      { to: '38dvh', d: Math.abs(h - vh * 0.38) },
+      { to: '65dvh', d: Math.abs(h - vh * 0.65) },
     ]
-    dists.sort((a, b) => a.d - b.d)
-    setBottomHeight(dists[0].h)
+    stops.sort((a, b) => a.d - b.d)
+    setBottomHeight(stops[0].to)
   }, [])
 
   useEffect(() => {
@@ -119,6 +119,7 @@ export function Editor() {
     handle.addEventListener('touchstart', onTouchStart, { passive: true })
     handle.addEventListener('touchmove', onTouchMove, { passive: false })
     handle.addEventListener('touchend', onTouchEnd)
+    handle.addEventListener('touchcancel', onTouchEnd)
     handle.addEventListener('mousedown', onMouseDown)
     window.addEventListener('mousemove', onMouseMove)
     window.addEventListener('mouseup', onMouseUp)
@@ -127,6 +128,7 @@ export function Editor() {
       handle.removeEventListener('touchstart', onTouchStart)
       handle.removeEventListener('touchmove', onTouchMove)
       handle.removeEventListener('touchend', onTouchEnd)
+      handle.removeEventListener('touchcancel', onTouchEnd)
       handle.removeEventListener('mousedown', onMouseDown)
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('mouseup', onMouseUp)
@@ -279,18 +281,21 @@ export function Editor() {
         <div className="editor-sidebar">
           <div className="sidebar-scroll">
             <AdjustmentPanel showAll />
-            <span className="sidebar-section-header">Grading</span>
-            <div className="sidebar-panel-content">
-              <ColorGradingPanel showAll />
-            </div>
-            <span className="sidebar-section-header">Local Looks</span>
-            <div className="sidebar-panel-content">
-              <MaskPanel showAll />
-            </div>
-            <span className="sidebar-section-header">Export</span>
-            <div className="sidebar-panel-content">
-              <ExportDialog showAll />
-            </div>
+            <SidebarSection tab="grading" title="Grading">
+              <div className="sidebar-panel-content">
+                <ColorGradingPanel showAll />
+              </div>
+            </SidebarSection>
+            <SidebarSection tab="masks" title="Local Looks">
+              <div className="sidebar-panel-content">
+                <MaskPanel showAll />
+              </div>
+            </SidebarSection>
+            <SidebarSection tab="export" title="Export">
+              <div className="sidebar-panel-content">
+                <ExportDialog showAll />
+              </div>
+            </SidebarSection>
           </div>
         </div>
       </div>
@@ -306,7 +311,7 @@ export function Editor() {
           <div className="drag-handle" onDoubleClick={() => {
             const vh = window.visualViewport?.height ?? window.innerHeight
             const current = bottomRef.current?.offsetHeight ?? 0
-            setBottomHeight(current < vh * 0.5 ? vh * 0.65 : vh * 0.38)
+            setBottomHeight(current < vh * 0.5 ? '65dvh' : '38dvh')
           }}>
             <div className="drag-handle-bar" />
           </div>

@@ -3,6 +3,7 @@ import { useEditorStore } from '../state/editor-store'
 import type { ShapeType, MaskShape, MaskAdjustments } from '../masks/types'
 import { LightSliders, ColorSliders, HslSliders, type LayerAdjustOnChange } from './AdjustmentPanel'
 import { ColorGradingWheels } from './ColorGradingPanel'
+import { GradingWheel } from './GradingWheel'
 import { sliderBar } from '../utils/slider-bar'
 
 const SHAPE_OPTIONS: { type: ShapeType; label: string; icon: string }[] = [
@@ -56,6 +57,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
   if (!showAll && activeTab !== 'masks') return null
 
   const activeMask = masks.find((m) => m.id === activeMaskId)
+  const Wheels = showAll ? ColorGradingWheels : GradingWheel
 
   const handleAddMask = (type: ShapeType) => {
     const shape: MaskShape = {
@@ -312,7 +314,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
         <div className="mask-controls">
           <SectionToggle open={gradingOpen} title="Color Grading" onClick={() => setGradingOpen(!gradingOpen)} />
           {gradingOpen && (
-            <ColorGradingWheels
+            <Wheels
               adjustments={activeMask.adjustments}
               onChange={handleMaskChange}
             />

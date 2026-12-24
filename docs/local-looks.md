@@ -75,3 +75,7 @@ Because each Look applies its adjustments to the result of the earlier ones,
   rotate the active Look.
 - The sidebar and tab are labelled "Looks" / "Local Looks"; keyboard shortcut
   `5` opens the tab.
+- The handles show while Looks is the active tab, and leave the photo with it.
+  The sidebar has no tabs: there, using a section makes it the active one
+  (`SidebarSection`), and the shortcuts `1`–`6` do too. So clicking Export, or
+  pressing `6`, hides the handles.

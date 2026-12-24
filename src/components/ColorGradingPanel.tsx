@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import type { GlobalAdjustments } from '../state/types'
 import type { LayerAdjustOnChange } from './AdjustmentPanel'
-import { sliderBar, sliderBarOf } from '../utils/slider-bar'
+import { GradingWheel, HueAndAmount } from './GradingWheel'
 
 interface ColorWheelProps {
   label: string
@@ -104,34 +104,7 @@ function ColorWheel({ label, hue, saturation, onHueChange, onSatChange }: ColorW
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
       />
-      <div className="color-wheel-sliders">
-        <div className="slider-row">
-          <div className="slider-header">
-            <span className="slider-label">Hue</span>
-            <span className="slider-value">{hue}°</span>
-          </div>
-          <input
-            type="range" min={0} max={360} step={1}
-            value={hue}
-            onChange={(e) => onHueChange(parseInt(e.target.value))}
-            className="slider-input"
-            style={sliderBarOf([0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h}, 80%, 55%)`).join(', '))}
-          />
-        </div>
-        <div className="slider-row">
-          <div className="slider-header">
-            <span className="slider-label">Amount</span>
-            <span className="slider-value">{saturation}</span>
-          </div>
-          <input
-            type="range" min={0} max={100} step={1}
-            value={saturation}
-            onChange={(e) => onSatChange(parseInt(e.target.value))}
-            className="slider-input"
-            style={sliderBar(saturation, 0, 100)}
-          />
-        </div>
-      </div>
+      <HueAndAmount hue={hue} amount={saturation} onHue={onHueChange} onAmount={onSatChange} />
     </div>
   )
 }
@@ -185,9 +158,10 @@ export function ColorGradingPanel({ showAll = false }: { showAll?: boolean }) {
 
   if (!showAll && activeTab !== 'grading') return null
 
+  const Wheels = showAll ? ColorGradingWheels : GradingWheel
   return (
     <div className="color-grading-panel">
-      <ColorGradingWheels adjustments={adjustments} onChange={setAdjustment} />
+      <Wheels adjustments={adjustments} onChange={setAdjustment} />
     </div>
   )
 }

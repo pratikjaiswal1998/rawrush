@@ -831,6 +831,119 @@
   gap: 6px;
 }
 
+/* On a phone (GradingWheel.tsx): one wheel with a dot for each range, and the
+   other controls beside it. It's as big as the panel's default height allows,
+   so nothing needs scrolling. */
+.tab-content .color-grading-panel {
+  padding: 0;
+}
+.grading {
+  --wheel: clamp(134px, 38dvh - 120px - env(safe-area-inset-bottom, 0px), 208px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.grading-side {
+  flex: 1;
+  min-width: 0;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.grading-ranges {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 2px;
+  background: var(--bg-primary);
+  border-radius: var(--radius-md);
+}
+.grading-range {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.grading-range.active {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* A range's dot, on its button and on the wheel */
+.grading-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+}
+.grading-mark--shadows { background: #1b1b1f; }
+.grading-mark--midtones { background: #7d7d86; }
+.grading-mark--highlights { background: #fff; color: #1b1b1f; }
+
+.grading-wheel {
+  position: relative;
+  flex-shrink: 0;
+  width: var(--wheel);
+  height: var(--wheel);
+  border-radius: 50%;
+  touch-action: none;
+  cursor: crosshair;
+  /* Calm colors: bright ones would change how the photo above looks */
+  background:
+    radial-gradient(closest-side, #38383e 18%, transparent 96%),
+    conic-gradient(hsl(0 62% 47%), hsl(60 62% 47%), hsl(120 62% 47%), hsl(180 62% 47%), hsl(240 62% 47%), hsl(300 62% 47%), hsl(360 62% 47%));
+}
+.grading-spoke {
+  position: absolute;
+  left: 50%;
+  top: calc(50% - 0.75px);
+  width: 46%;
+  height: 1.5px;
+  transform-origin: 0 50%;
+  background: #fff;
+  opacity: 0.55;
+}
+.grading-wheel .grading-mark {
+  position: absolute;
+  width: 14%;
+  height: 14%;
+  translate: -50% -50%;
+  border-width: 2px;
+  font-size: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  transition: scale 0.12s ease-out;
+}
+.grading-wheel .grading-mark--highlights { border-color: #1b1b1f; }
+.grading-wheel .at-rest { transition: scale 0.12s ease-out, left 0.15s ease-out, top 0.15s ease-out; }
+.grading-wheel .selected { scale: 1.2; z-index: 1; }
+.grading-wheel .held { scale: 1.6; }
+
+/* The smallest iPhones, or a larger one with Display Zoom */
+@media (max-height: 700px) {
+  .grading { margin: -8px 0; } /* most of the panel's own space around it */
+  .grading-side,
+  .grading .color-wheel-sliders { gap: 4px; }
+  .grading-range { min-height: 36px; }
+  .grading-range .grading-mark { display: none; }
+  .grading .slider-row { gap: 0; }
+}
+/* Display Zoom also makes it narrow: the three names only just fit */
+@media (max-width: 340px) {
+  .grading-range { font-size: 9px; }
+}
+
 /* ===== EXPORT PANEL ===== */
 .export-panel {
   display: flex;
@@ -1339,7 +1452,7 @@
 }
 
 /* "Light" is the first header inside adjustment-panel — no top border needed */
-.adjustment-panel .sidebar-section-header:first-child {
+.adjustment-panel > :first-child > .sidebar-section-header {
   border-top: none;
   padding-top: 4px;
   margin-top: 0;
