@@ -19,6 +19,9 @@ Notable changes to RawRush. The format follows
   section, such as Export, as they do on the iPhone. The look stays; click it
   to get its handles back.
 - Mac and iPad: clicking a look of a photo you open again shows its handles.
+- iPhone: turning the phone sideways with the panel pulled up no longer fills
+  the screen with it, with its handle out of reach. The panel keeps its share of
+  the screen both ways.
 
 ## [2.0.0] - 2026-12-23
 
