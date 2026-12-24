@@ -13,6 +13,13 @@ Notable changes to RawRush. The format follows
   for more of it. Hue and Amount are beside the wheel, so there's nothing to
   scroll.
 
+### Fixed
+
+- Mac and iPad: the handles of a Local Look go away when you use another
+  section, such as Export, as they do on the iPhone. The look stays; click it
+  to get its handles back.
+- Mac and iPad: clicking a look of a photo you open again shows its handles.
+
 ## [2.0.0] - 2026-12-23
 
 ### Added

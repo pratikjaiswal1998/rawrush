@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useEditorStore } from '../state/editor-store'
-import type { GlobalAdjustments } from '../state/types'
+import type { AdjustmentTab, GlobalAdjustments } from '../state/types'
 import { sliderBar } from '../utils/slider-bar'
+import { SidebarSection } from './SidebarSection'
 
 // ---------------------------------------------------------------------------
 // Shared primitives
@@ -190,35 +191,22 @@ export function AdjustmentPanel({ showAll = false }: { showAll?: boolean }) {
 
   if (!showAll && (activeTab === 'recent' || activeTab === 'masks' || activeTab === 'export' || activeTab === 'grading')) return null
 
+  // The sidebar has all three, each under its title; the bottom panel has the
+  // active tab's.
+  const section = (tab: AdjustmentTab, title: string, sliders: ReactNode) => {
+    const content = <div className="adjustment-section">{sliders}</div>
+    if (showAll) return <SidebarSection tab={tab} title={title}>{content}</SidebarSection>
+    return activeTab === tab && content
+  }
+
   return (
     <div className="adjustment-panel">
-      {(showAll || activeTab === 'light') && (
-        <>
-          {showAll && <span className="sidebar-section-header">Light</span>}
-          <div className="adjustment-section">
-            <LightSliders adjustments={adjustments} onChange={setAdjustment} />
-            <Slider label="Sharpness" value={adjustments.sharpness} min={0} max={100} onChange={(v) => setAdjustment('sharpness', v)} />
-          </div>
-        </>
-      )}
-
-      {(showAll || activeTab === 'color') && (
-        <>
-          {showAll && <span className="sidebar-section-header">Color</span>}
-          <div className="adjustment-section">
-            <ColorSliders adjustments={adjustments} onChange={setAdjustment} />
-          </div>
-        </>
-      )}
-
-      {(showAll || activeTab === 'hsl') && (
-        <>
-          {showAll && <span className="sidebar-section-header">HSL</span>}
-          <div className="adjustment-section">
-            <HslSliders adjustments={adjustments} onChange={setAdjustment} />
-          </div>
-        </>
-      )}
+      {section('light', 'Light', <>
+        <LightSliders adjustments={adjustments} onChange={setAdjustment} />
+        <Slider label="Sharpness" value={adjustments.sharpness} min={0} max={100} onChange={(v) => setAdjustment('sharpness', v)} />
+      </>)}
+      {section('color', 'Color', <ColorSliders adjustments={adjustments} onChange={setAdjustment} />)}
+      {section('hsl', 'HSL', <HslSliders adjustments={adjustments} onChange={setAdjustment} />)}
     </div>
   )
 }

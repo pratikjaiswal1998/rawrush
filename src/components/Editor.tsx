@@ -8,6 +8,7 @@ import { AdjustmentPanel } from './AdjustmentPanel'
 import { ColorGradingPanel } from './ColorGradingPanel'
 import { MaskPanel } from './MaskPanel'
 import { ExportDialog } from './ExportDialog'
+import { SidebarSection } from './SidebarSection'
 import { HistoryButtons, PhotoButtons } from './EditTools'
 import { persistCurrentEdits } from '../utils/recent-edits'
 import { copyCurrentSettings, pasteSettings } from '../utils/presets'
@@ -279,18 +280,21 @@ export function Editor() {
         <div className="editor-sidebar">
           <div className="sidebar-scroll">
             <AdjustmentPanel showAll />
-            <span className="sidebar-section-header">Grading</span>
-            <div className="sidebar-panel-content">
-              <ColorGradingPanel showAll />
-            </div>
-            <span className="sidebar-section-header">Local Looks</span>
-            <div className="sidebar-panel-content">
-              <MaskPanel showAll />
-            </div>
-            <span className="sidebar-section-header">Export</span>
-            <div className="sidebar-panel-content">
-              <ExportDialog showAll />
-            </div>
+            <SidebarSection tab="grading" title="Grading">
+              <div className="sidebar-panel-content">
+                <ColorGradingPanel showAll />
+              </div>
+            </SidebarSection>
+            <SidebarSection tab="masks" title="Local Looks">
+              <div className="sidebar-panel-content">
+                <MaskPanel showAll />
+              </div>
+            </SidebarSection>
+            <SidebarSection tab="export" title="Export">
+              <div className="sidebar-panel-content">
+                <ExportDialog showAll />
+              </div>
+            </SidebarSection>
           </div>
         </div>
       </div>

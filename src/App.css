@@ -1451,7 +1451,7 @@
 }
 
 /* "Light" is the first header inside adjustment-panel — no top border needed */
-.adjustment-panel .sidebar-section-header:first-child {
+.adjustment-panel > :first-child > .sidebar-section-header {
   border-top: none;
   padding-top: 4px;
   margin-top: 0;
