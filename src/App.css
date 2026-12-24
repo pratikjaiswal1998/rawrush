@@ -930,15 +930,16 @@
 .grading-wheel .selected { scale: 1.2; z-index: 1; }
 .grading-wheel .held { scale: 1.6; }
 
-/* The smallest iPhones */
+/* The smallest iPhones, or a larger one with Display Zoom */
 @media (max-height: 700px) {
+  .grading { margin: -8px 0; } /* most of the panel's own space around it */
   .grading-side,
   .grading .color-wheel-sliders { gap: 4px; }
   .grading-range { min-height: 36px; }
   .grading-range .grading-mark { display: none; }
   .grading .slider-row { gap: 0; }
 }
-/* Display Zoom: the three names only just fit */
+/* Display Zoom also makes it narrow: the three names only just fit */
 @media (max-width: 340px) {
   .grading-range { font-size: 9px; }
 }
