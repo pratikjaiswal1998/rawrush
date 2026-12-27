@@ -85,6 +85,7 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 - White Balance (Temperature & Tint)
 - Vibrance & Saturation
 - HSL (Hue, Saturation, Luminance) per 8 color channels
+- Qualifier: pick a color in the photo and change only that
 - Color Grading with shadow/midtone/highlight color wheels
 - Sharpening
 

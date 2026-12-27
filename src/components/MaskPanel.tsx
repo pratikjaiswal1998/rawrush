@@ -302,6 +302,7 @@ export function MaskPanel({ showAll = false }: { showAll?: boolean }) {
           <SectionToggle open={hslOpen} title="HSL" onClick={() => setHslOpen(!hslOpen)} />
           {hslOpen && (
             <HslSliders
+              layer={activeMask.id}
               adjustments={activeMask.adjustments}
               onChange={handleMaskChange}
             />

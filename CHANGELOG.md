@@ -13,6 +13,9 @@ Notable changes to RawRush. The format follows
   from every folder.
 - Share can send all liked photos at once, each with its own edits.
 - Mac: the arrow keys can show only a folder's liked photos.
+- Qualifier, in HSL and in each Local Look's HSL: pick a color in the photo (drag
+  to take in more of its shades), refine it by hue, saturation and brightness
+  with soft edges, see what's selected, and change only that.
 - Mac: rename a photo's file: click its name in the toolbar, or the pencil in
   Recent. Its edits and like stay with it.
 

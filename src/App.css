@@ -519,6 +519,38 @@
   background: var(--accent);
 }
 
+/* ===== QUALIFIER (QualifierControls.tsx, PickOverlay.tsx) ===== */
+.hsl-color-btn--qualifier { color: var(--text-secondary); }
+.hsl-color-btn--qualifier.active { color: var(--text-primary); }
+.qualifier, .qualifier-refine { display: flex; flex-direction: column; gap: 8px; }
+.qualifier-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.qualifier-tools .ctx-btn { display: flex; align-items: center; justify-content: center; gap: 5px; flex: 1; padding: 5px 8px; white-space: nowrap; }
+.qualifier-tools .ctx-btn.active { border-color: var(--accent); color: var(--accent); }
+.qualifier-hint { margin: 0; font-size: 12px; color: var(--text-secondary); }
+.qualifier-tools .qualifier-back { display: none; flex: none; }
+/* On a phone the changes have to fit in the panel without scrolling. */
+@media (max-width: 767px) {
+  .hsl-color-selector--qualifying { display: none !important; }
+  .qualifier-tools { flex-wrap: nowrap; }
+  .qualifier-tools .ctx-btn { padding: 5px 4px; }
+  .qualifier-tools .qualifier-back { display: flex; min-width: 40px; font-size: 20px; }
+  .qualifier, .qualifier-refine { gap: 2px; }
+  .qualifier .slider-row { gap: 0; }
+}
+.range-two { position: relative; }
+.range-two::before {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 4px) 0;
+  border-radius: 4px;
+  background: var(--range-bar);
+}
+.range-two .slider-input { display: block; position: relative; pointer-events: none; }
+.range-two .slider-input + .slider-input { position: absolute; inset: 0; }
+.range-two .slider-input::-webkit-slider-thumb { pointer-events: auto; }
+.range-two .slider-input::-moz-range-thumb { pointer-events: auto; }
+.pick-overlay { position: absolute; inset: 0; z-index: 15; cursor: crosshair; touch-action: none; }
+
 /* Hue reference rainbow bar */
 .hue-reference-bar {
   position: relative;
@@ -1731,6 +1763,8 @@
   .hsl-color-name {
     font-size: 12px;
   }
+  .hsl-color-btn--qualifier { grid-column: 1 / -1; }
+  .qualifier-tools .ctx-btn { min-height: 44px; }
   .recent-btn--delete {
     width: 40px;
     min-height: 40px;

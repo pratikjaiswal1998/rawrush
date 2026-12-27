@@ -149,6 +149,17 @@ channels with soft weights) → vibrance → saturation → color grading
 final composite pass (a 4-neighbour unsharp mask on encoded values); masks ignore
 `sharpness`.
 
+**Qualifier** (`adjustments.qualifier`, `src/engine/qualifier.ts`): one selected
+color per layer (the photo, and each Local Look within its area), with its own
+hue, saturation and luminance, applied right after the HSL step. `qualifierKey`
+in the shaders measures the color that comes *into* the layer, so the layer's
+other sliders don't change the selection. The change is blended in by the key,
+and only its hue shift is done in HSL (a darker pastel would turn vivid there).
+The picker (`PickOverlay`) reads those same input colors with
+`Renderer.readLayerInput`. Showing the selection (`keyLayer` of `render`) only
+affects the picture on screen, never exports, the histogram or saves
+(on the WebGL fallback, the histogram and export preview do show it).
+
 Pass structure per frame (`render`):
 
 ```

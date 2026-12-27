@@ -28,6 +28,9 @@ const MAX_HDR_STOPS = 4
 /** Linear Display P3 RGBA half floats, HDR above 1, rows top to bottom. */
 export interface HdrRender { data: Uint16Array; width: number; height: number }
 
+/** What comes into a layer, small: linear Display P3 RGBA, rows top to bottom. */
+export interface LayerInput { data: Float32Array; width: number; height: number }
+
 /** RGBA bytes in `colorSpace`, rows top to bottom. */
 export interface SdrRender { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number; colorSpace: PredefinedColorSpace }
 
@@ -50,6 +53,8 @@ export interface Renderer {
     showOriginal: boolean,
     rotation: number,
     hdr?: HdrOptions,
+    /** Show what this layer's qualifier selects: -1 the photo's, else a Local Look's. */
+    keyLayer?: number | null,
   ): void
   /** Full-size SDR render (HDR photos fitted into SDR). */
   renderFullRes(
@@ -66,6 +71,15 @@ export interface Renderer {
     rotation: number,
     headroom?: number,
   ): Promise<HdrRender>
+  /** The colors a layer starts from, for picking one: -1 the photo's own, else
+   *  a Local Look's. WebGL draws over the canvas for it: render again after. */
+  readLayerInput(
+    adjustments: GlobalAdjustments,
+    maskLayerAdjustments: MaskAdjustments[],
+    layer: number,
+    rotation: number,
+    hdr: boolean,
+  ): Promise<LayerInput>
   /** Histogram of the last frame drawn, as shown in SDR. */
   readHistogramData(): Promise<HistogramData>
   /** Small JPEG data URL of the last frame drawn (export panel preview). */
@@ -90,7 +104,7 @@ export function histogramOf(pixels: Uint8Array | Uint8ClampedArray, pixelCount: 
 
 let halfToFloat: Float32Array | null = null
 /** Every half float's value, by its bits (built once, 256 KB). */
-function halfLut(): Float32Array {
+export function halfLut(): Float32Array {
   if (halfToFloat) return halfToFloat
   const lut = new Float32Array(65536)
   for (let h = 0; h < 65536; h++) {

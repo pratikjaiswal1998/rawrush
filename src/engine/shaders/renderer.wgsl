@@ -22,8 +22,8 @@ struct Params {
   sharpness: f32,
   headroom: f32,      // outMode 1: brightest value the screen can show (1 = SDR white)
   srgbOut: i32,       // outMode 0 and 1: 1 = the canvas is sRGB (a browser without Display P3 ones)
-  pad1: f32,
-  pad2: f32,
+  showKey: i32,       // 1: show the qualifier's selection, the rest dark gray
+  pad: f32,
   exposure: f32,
   contrast: f32,
   highlights: f32,
@@ -43,6 +43,10 @@ struct Params {
   hslHue: array<vec4f, 2>,
   hslSat: array<vec4f, 2>,
   hslLum: array<vec4f, 2>,
+  // The qualifier (qualifier.ts):
+  qHue: vec4f,        // middle and half width (degrees), fade in degrees, fade of the ranges
+  qRange: vec4f,      // saturation from and to, brightness from and to
+  qShift: vec4f,      // hue, saturation, luminance; w = 1 if there is one
 }
 
 @group(0) @binding(0) var srcTex: texture_2d<f32>;
@@ -155,6 +159,46 @@ fn keepRange(c: vec3f) -> vec3f {
   return clamp(c, vec3f(0.0), vec3f(1.0));
 }
 
+// What the qualifier makes of a color it selects (gamma-encoded, 0 to 1). Only
+// the hue is changed in HSL: there, a darker pastel would turn vivid.
+fn changeQualified(hsl: vec3f) -> vec3f {
+  var c = hslToRgb(vec3f(fract(hsl.x + P.qShift.x / 360.0), hsl.y, hsl.z));
+  c = clamp(mix(vec3f(dot(c, LUMA)), c, 1.0 + P.qShift.y / 100.0), vec3f(0.0), vec3f(1.0));
+  let lum = P.qShift.z / 100.0;
+  if (lum < 0.0) { return c * (1.0 + 0.8 * lum); }
+  return pow(c, vec3f(exp2(-1.5 * lum)));
+}
+
+fn band(v: f32, lo: f32, hi: f32, fade: f32) -> f32 {
+  var k = 1.0;
+  if (lo > 0.0) { k *= smoothstep(lo - fade, lo, v); }
+  if (hi < 1.0) { k *= 1.0 - smoothstep(hi, hi + fade, v); }
+  return k;
+}
+
+// How much of a color the qualifier selects, 0 to 1. Measured on what comes
+// into the layer, so its other adjustments don't change the selection.
+fn qualifierKey(colorIn: vec3f) -> f32 {
+  if (P.qShift.w == 0.0) { return 0.0; }
+  let g = pow(max(colorIn, vec3f(0.0)), vec3f(1.0 / 2.2));
+  let maxC = max(g.r, max(g.g, g.b));
+  let chroma = maxC - min(g.r, min(g.g, g.b));
+  let peak = max(1.0, maxC);
+  var key = band(chroma / max(maxC, 0.001), P.qRange.x, P.qRange.y, P.qHue.w)
+    * band(min(dot(g, LUMA), 1.0), P.qRange.z, P.qRange.w, P.qHue.w);
+  if (P.qHue.y < 180.0) {
+    let away = abs(fract(rgbToHsl(g / peak).x - P.qHue.x / 360.0 + 0.5) - 0.5) * 360.0;
+    key *= 1.0 - smoothstep(P.qHue.y, P.qHue.y + P.qHue.z, away);
+    key *= smoothstep(0.0, 0.04, chroma / peak); // a gray has no hue
+  }
+  return key;
+}
+
+// The selection as it's shown: in color, the rest dark gray.
+fn showSelection(c: vec3f, key: f32) -> vec3f {
+  return mix(vec3f(min(dot(c, LUMA), 1.0) * 0.15), c, key);
+}
+
 // The full layer adjustment stack. Input and output are linear Display P3.
 fn applyLayerAdjustments(colorIn: vec3f) -> vec3f {
   var color = colorIn * exp2(P.exposure);
@@ -196,10 +240,14 @@ fn applyLayerAdjustments(colorIn: vec3f) -> vec3f {
   let unit = g / peak;
   let chroma = max(unit.r, max(unit.g, unit.b)) - min(unit.r, min(unit.g, unit.b));
   lumShift *= smoothstep(0.0, 0.04, chroma);
+  let key = qualifierKey(colorIn);
   hsl.x = fract(hsl.x + hueShift);
   hsl.y = clamp(hsl.y + satShift * hsl.y, 0.0, 1.0);
   hsl.z = clamp(hsl.z + lumShift * 0.5, 0.0, 1.0);
   g = hslToRgb(hsl) * peak;
+  // A partly selected color is a blend, not a smaller shift: a hue on its way
+  // to the other side would pass through every color between.
+  if (key > 0.0) { g = mix(g, changeQualified(hsl) * peak, key); }
 
   let vib = P.vibrance / 100.0;
   let maxChannel = max(g.r, max(g.g, g.b));
@@ -273,7 +321,10 @@ fn encodeOut(c: vec3f) -> vec3f {
 // Pass 1: global adjustments, original → adjusted (with the rotation).
 @fragment fn adjustMain(v: VOut) -> @location(0) vec4f {
   let c = textureSampleLevel(srcTex, samp, rotateUv(v.uv, P.rotation), 0.0).rgb;
-  return vec4f(applyLayerAdjustments(toP3(c)), 1.0);
+  let color = toP3(c);
+  var adjusted = applyLayerAdjustments(color);
+  if (P.showKey != 0) { adjusted = showSelection(adjusted, qualifierKey(color)); }
+  return vec4f(adjusted, 1.0);
 }
 
 // Pass 2+: one Local Look (mask) each; the last one writes the output.
@@ -288,6 +339,7 @@ fn encodeOut(c: vec3f) -> vec3f {
     let rawMask = textureSampleLevel(maskTex, samp, v.uv, 0.0).r;
     let mask = mix(rawMask, 1.0 - rawMask, f32(P.invertMask));
     blended = mix(adjusted, applyLayerAdjustments(adjusted), mask);
+    if (P.showKey != 0) { blended = showSelection(blended, qualifierKey(adjusted) * mask); }
   }
   if (P.finalPass == 0) { return vec4f(blended, 1.0); }
 

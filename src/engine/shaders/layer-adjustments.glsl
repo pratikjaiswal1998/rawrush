@@ -7,6 +7,7 @@
 //   uHslHue[8], uHslSat[8], uHslLum[8]
 //   uShadowsHue, uShadowsSat, uMidtonesHue, uMidtonesSat,
 //   uHighlightsHue, uHighlightsSat
+//   uQualifier[3], uShowKey
 
 // Colors, as in renderer.wgsl: the photo comes in as linear extended sRGB,
 // where a color outside sRGB has a channel below 0. Every step works in linear
@@ -101,8 +102,49 @@ vec3 applyTint(vec3 rgb, float hue, float strength) {
   return mix(rgb, rgb * tintColor * 2.0, strength * 0.3);
 }
 
+// What the qualifier makes of a color it selects (gamma-encoded, 0 to 1). Only
+// the hue is changed in HSL: there, a darker pastel would turn vivid.
+vec3 changeQualified(vec3 hsl) {
+  vec3 by = uQualifier[2].xyz / vec3(360.0, 100.0, 100.0);
+  vec3 c = hslToRgb(vec3(fract(hsl.x + by.x), hsl.y, hsl.z));
+  c = clamp(mix(vec3(dot(c, LUMA)), c, 1.0 + by.y), 0.0, 1.0);
+  return by.z < 0.0 ? c * (1.0 + 0.8 * by.z) : pow(c, vec3(exp2(-1.5 * by.z)));
+}
+
+float band(float v, float lo, float hi, float fade) {
+  float k = 1.0;
+  if (lo > 0.0) k *= smoothstep(lo - fade, lo, v);
+  if (hi < 1.0) k *= 1.0 - smoothstep(hi, hi + fade, v);
+  return k;
+}
+
+// How much of a color the qualifier selects, 0 to 1 (as in renderer.wgsl).
+float qualifierKey(vec3 colorIn) {
+  vec4 qHue = uQualifier[0], qRange = uQualifier[1];
+  if (uQualifier[2].w == 0.0) return 0.0;
+  vec3 g = pow(max(colorIn, vec3(0.0)), vec3(1.0 / 2.2));
+  float maxC = max(g.r, max(g.g, g.b));
+  float chroma = maxC - min(g.r, min(g.g, g.b));
+  float peak = max(1.0, maxC);
+  float key = band(chroma / max(maxC, 0.001), qRange.x, qRange.y, qHue.w)
+    * band(min(dot(g, LUMA), 1.0), qRange.z, qRange.w, qHue.w);
+  if (qHue.y < 180.0) {
+    float away = abs(fract(rgbToHsl(g / peak).x - qHue.x / 360.0 + 0.5) - 0.5) * 360.0;
+    key *= 1.0 - smoothstep(qHue.y, qHue.y + qHue.z, away);
+    key *= smoothstep(0.0, 0.04, chroma / peak); // a gray has no hue
+  }
+  return key;
+}
+
+// The selection as it's shown: in color, the rest dark gray.
+vec3 showSelection(vec3 c, float key) {
+  return mix(vec3(min(dot(c, LUMA), 1.0) * 0.15), c, key);
+}
+
 // Apply the full layer adjustment stack. Input and output: linear Display P3.
 vec3 applyLayerAdjustments(vec3 color) {
+  float key = qualifierKey(color);
+
   // Exposure (linear space). exp2 is GPU-friendlier than pow(2.0, x).
   color *= exp2(uExposure);
 
@@ -150,6 +192,9 @@ vec3 applyLayerAdjustments(vec3 color) {
   hsl.y = clamp(hsl.y + satShift * hsl.y, 0.0, 1.0);
   hsl.z = clamp(hsl.z + lumShift * 0.5, 0.0, 1.0);
   gamma = hslToRgb(hsl);
+  // A partly selected color is a blend, not a smaller shift: a hue on its way
+  // to the other side would pass through every color between.
+  if (key > 0.0) gamma = mix(gamma, changeQualified(hsl), key);
 
   // Vibrance (selective saturation: less-saturated pixels get more boost).
   float vib = uVibrance / 100.0;

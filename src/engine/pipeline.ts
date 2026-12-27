@@ -6,7 +6,8 @@ import layerAdjustmentsShader from './shaders/layer-adjustments.glsl?raw'
 import adjustShader from './shaders/adjust.glsl?raw'
 import compositeShader from './shaders/composite.glsl?raw'
 import { canvasColorSpace } from './color-space'
-import { histogramOf, type HistogramData, type Renderer, type SdrRender } from './renderer'
+import { histogramOf, type HdrOptions, type HistogramData, type LayerInput, type Renderer, type SdrRender } from './renderer'
+import { qualifierUniforms } from './qualifier'
 
 // Poor-man's #include: both shaders declare a marker comment that we swap
 // for the shared applyLayerAdjustments() implementation at module load.
@@ -24,7 +25,7 @@ const LAYER_UNIFORM_NAMES: string[] = [
   ...Array.from({ length: 8 }, (_, i) => `uHslSat[${i}]`),
   ...Array.from({ length: 8 }, (_, i) => `uHslLum[${i}]`),
   'uShadowsHue', 'uShadowsSat', 'uMidtonesHue', 'uMidtonesSat',
-  'uHighlightsHue', 'uHighlightsSat',
+  'uHighlightsHue', 'uHighlightsSat', 'uQualifier', 'uShowKey',
 ]
 
 // Puts Display P3 on the canvas where the browser can; says which it is.
@@ -156,6 +157,8 @@ export class RenderPipeline implements Renderer {
     canvasHeight: number,
     showOriginal: boolean,
     rotation: number = 0,
+    _hdr?: HdrOptions,
+    keyLayer: number | null = null,
   ): void {
     const gl = this.gl
     if (!this.originalTexture || !this.adjustFbo || !this.composeFbo || !this.defaultMaskTexture) return
@@ -178,6 +181,7 @@ export class RenderPipeline implements Renderer {
     gl.uniform1i(this.adjustUniforms.get('uImage')!, 0)
 
     this.setLayerUniforms(this.adjustUniforms, adjustments)
+    gl.uniform1i(this.adjustUniforms.get('uShowKey')!, keyLayer === -1 ? 1 : 0)
     gl.uniform1i(this.adjustUniforms.get('uRotation')!, rotationSteps)
 
     gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -186,13 +190,15 @@ export class RenderPipeline implements Renderer {
     gl.useProgram(this.compositeProgram)
     gl.bindVertexArray(this.vao)
 
-    const numLayers = Math.min(this.maskTextures.length, maskLayerAdjustments.length)
+    // A selection is shown as it is there: without the looks after it.
+    const numLayers = Math.min(this.maskTextures.length, maskLayerAdjustments.length, keyLayer === null ? Infinity : keyLayer + 1)
+    const sharpness = keyLayer === null ? adjustments.sharpness : 0
 
     if (numLayers === 0) {
       // No masks — single final composite (encoding + sharpening only)
       this.drawCompositePass(
         this.adjustFbo.texture, this.defaultMaskTexture,
-        null, 0, adjustments.sharpness, rotationSteps, 1,
+        null, 0, sharpness, rotationSteps, 1,
         null, canvasWidth, canvasHeight,
       )
     } else {
@@ -206,9 +212,9 @@ export class RenderPipeline implements Renderer {
         this.drawCompositePass(
           sourceTex, this.maskTextures[i],
           maskLayerAdjustments[i], 1,
-          adjustments.sharpness, rotationSteps, isFinal ? 1 : 0,
+          sharpness, rotationSteps, isFinal ? 1 : 0,
           isFinal ? null : pingPong[i % 2],
-          canvasWidth, canvasHeight,
+          canvasWidth, canvasHeight, i === keyLayer,
         )
 
         if (!isFinal) {
@@ -230,6 +236,7 @@ export class RenderPipeline implements Renderer {
     destFbo: Framebuffer | null,  // null = screen
     canvasWidth: number,
     canvasHeight: number,
+    showKey = false,
   ): void {
     const gl = this.gl
 
@@ -266,6 +273,7 @@ export class RenderPipeline implements Renderer {
     gl.uniform1i(this.compositeUniforms.get('uSrgbOut')!, this.colorSpace === 'srgb' ? 1 : 0)
 
     this.setLayerUniforms(this.compositeUniforms, maskAdj)
+    gl.uniform1i(this.compositeUniforms.get('uShowKey')!, showKey ? 1 : 0)
 
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
@@ -455,8 +463,45 @@ export class RenderPipeline implements Renderer {
     gl.uniform1i(this.compositeUniforms.get('uFinalPass')!, 1)
     gl.uniform1i(this.compositeUniforms.get('uSrgbOut')!, this.colorSpace === 'srgb' ? 1 : 0)
     this.setLayerUniforms(this.compositeUniforms, null)
+    gl.uniform1i(this.compositeUniforms.get('uShowKey')!, 0)
 
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+
+  async readLayerInput(
+    adjustments: GlobalAdjustments,
+    maskLayerAdjustments: MaskAdjustments[],
+    layer: number,
+    rotation: number,
+  ): Promise<LayerInput> {
+    const { width, height } = this.canvas
+    this.render({ ...adjustments, sharpness: 0 }, maskLayerAdjustments.slice(0, Math.max(0, layer)), width, height, layer < 0, rotation)
+    const gl = this.gl
+    const bytes = new Uint8Array(width * height * 4)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+    // Encoded, in the canvas's colors, bottom row first → linear Display P3.
+    const data = new Float32Array(bytes.length)
+    const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const from = ((height - 1 - y) * width + x) * 4
+        const to = (y * width + x) * 4
+        let [r, g, b] = [linear(bytes[from] / 255), linear(bytes[from + 1] / 255), linear(bytes[from + 2] / 255)]
+        if (this.colorSpace === 'srgb') {
+          [r, g, b] = [
+            0.822462 * r + 0.177538 * g,
+            0.0331942 * r + 0.9668058 * g,
+            0.0170826 * r + 0.0723974 * g + 0.9105199 * b,
+          ]
+        }
+        data[to] = r
+        data[to + 1] = g
+        data[to + 2] = b
+        data[to + 3] = 1
+      }
+    }
+    return { data, width, height }
   }
 
   async readHistogramData(): Promise<HistogramData> {
@@ -515,6 +560,7 @@ export class RenderPipeline implements Renderer {
     gl.uniform1f(cache.get('uMidtonesSat')!, adj?.midtonesSat ?? 0)
     gl.uniform1f(cache.get('uHighlightsHue')!, adj?.highlightsHue ?? 0)
     gl.uniform1f(cache.get('uHighlightsSat')!, adj?.highlightsSat ?? 0)
+    gl.uniform4fv(cache.get('uQualifier')!, qualifierUniforms(adj?.qualifier))
   }
 
   // Uniform setter for the export context (no uniform cache available —
@@ -543,6 +589,7 @@ export class RenderPipeline implements Renderer {
     gl.uniform1f(gl.getUniformLocation(program, 'uMidtonesSat'), adj?.midtonesSat ?? 0)
     gl.uniform1f(gl.getUniformLocation(program, 'uHighlightsHue'), adj?.highlightsHue ?? 0)
     gl.uniform1f(gl.getUniformLocation(program, 'uHighlightsSat'), adj?.highlightsSat ?? 0)
+    gl.uniform4fv(gl.getUniformLocation(program, 'uQualifier'), qualifierUniforms(adj?.qualifier))
   }
 
   getImageDimensions(): { width: number; height: number } {

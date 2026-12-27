@@ -6,6 +6,8 @@ import { useEditorStore } from '../state/editor-store'
 import { screenShowsHdr, useHdrStore } from '../state/hdr-store'
 import { hasNativeDecoder } from '../raw/native-decode'
 import { MaskOverlay } from './MaskOverlay'
+import { PickOverlay } from './PickOverlay'
+import { layerAdjustments, layerIndex, useQualifierStore } from '../state/qualifier-store'
 import { createPortal } from 'react-dom'
 import { SettingsMenu, type SettingsMenuState } from './SettingsMenu'
 import type { MaskAdjustments, MaskShape } from '../masks/types'
@@ -39,6 +41,13 @@ function wheelZoomFactor(e: WheelEvent): number {
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 const MAX_ZOOM = 10
 const DOUBLE_TAP_ZOOM = 2.5
+
+/** The layer whose qualifier's selection is shown, if it has one. */
+const shownSelection = () => {
+  const { peeking, showing } = useQualifierStore.getState()
+  const layer = peeking ?? showing
+  return layer !== null && layerAdjustments(layer)?.qualifier ? layer : null
+}
 
 interface MaskPayload {
   masks: { shape: MaskShape; inverted: boolean }[]
@@ -244,7 +253,7 @@ export function Canvas() {
       hdr: hdr.decoded,
       display: true,
       headroom: hdr.screenHeadroom,
-    })
+    }, layerIndex(shownSelection()))
   }, []) // Empty deps — reads from store directly
 
   // Subscribe to store changes and re-render
@@ -270,6 +279,14 @@ export function Canvas() {
       rafRef.current = requestAnimationFrame(render)
     })
 
+    const redraw = () => {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = requestAnimationFrame(render)
+    }
+    const unsubQualifier = useQualifierStore.subscribe((s, prev) => {
+      if (s.showing !== prev.showing || s.peeking !== prev.peeking) redraw()
+    })
+
     const unsubHdr = useHdrStore.subscribe((s, prev) => {
       if (s.decoded === prev.decoded && s.screenHeadroom === prev.screenHeadroom) return
       cancelAnimationFrame(rafRef.current)
@@ -280,6 +297,7 @@ export function Canvas() {
       cancelAnimationFrame(frame)
       cancelAnimationFrame(rafRef.current)
       unsub()
+      unsubQualifier()
       unsubHdr()
     }
   }, [render, rendererReady])
@@ -375,7 +393,7 @@ export function Canvas() {
     // far apart they are (0 for one finger).
     const fingers = (e: TouchEvent) => {
       const touches = [...e.touches].filter(({ target }) =>
-        container.contains(target as Node) && !(target as Element).closest('.mask-overlay'))
+        container.contains(target as Node) && !(target as Element).closest('.mask-overlay, .pick-overlay'))
       fingersDownRef.current = touches.length
       if (touches.length === 0) return null
       const box = container.getBoundingClientRect()
@@ -530,6 +548,10 @@ export function Canvas() {
         }}
       />
       <MaskOverlay containerRef={containerRef} />
+      <PickOverlay canvasRef={canvasRef} renderer={getPipeline} redraw={() => {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = requestAnimationFrame(render)
+      }} />
       {!originalImage && (
         <div className="canvas-empty-state">
           <svg className="canvas-empty-icon" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">

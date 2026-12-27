@@ -42,6 +42,8 @@ uniform float uMidtonesHue;
 uniform float uMidtonesSat;
 uniform float uHighlightsHue;
 uniform float uHighlightsSat;
+uniform vec4 uQualifier[3]; // qualifier.ts
+uniform int uShowKey;       // 1 = show what it selects
 
 //INCLUDE:layer-adjustments
 
@@ -90,6 +92,7 @@ void main() {
   // Apply full layer adjustments under the mask, then blend with unmasked source.
   vec3 maskResult = applyLayerAdjustments(adjusted);
   vec3 blended = mix(adjusted, maskResult, maskStrength);
+  if (uShowKey > 0) blended = showSelection(blended, qualifierKey(adjusted) * maskStrength);
 
   // Intermediate pass: output linear color directly (no encoding, no sharpening).
   if (uFinalPass == 0) {

@@ -1,7 +1,8 @@
 import type { GlobalAdjustments, ImagePixels } from '../state/types'
 import type { MaskAdjustments } from '../masks/types'
 import { canvasColorSpace, renderToCanvas } from './color-space'
-import { histogramOf, histogramOfHdr, SDR, type HdrOptions, type HdrRender, type HistogramData, type Renderer, type SdrRender } from './renderer'
+import { halfLut, histogramOf, histogramOfHdr, SDR, type HdrOptions, type HdrRender, type HistogramData, type LayerInput, type Renderer, type SdrRender } from './renderer'
+import { qualifierUniforms } from './qualifier'
 import shaderSource from './shaders/renderer.wgsl?raw'
 
 // Float32 pixels (the page's own decoders) → the half-float original.
@@ -17,8 +18,8 @@ const CONVERT_SHADER = /* wgsl */ `
 
 const HALF: GPUTextureFormat = 'rgba16float'
 const BYTES: GPUTextureFormat = 'rgba8unorm'
-// Params in renderer.wgsl: 52 four-byte fields.
-const PARAMS_BYTES = 208
+// Params in renderer.wgsl: 64 four-byte fields.
+const PARAMS_BYTES = 256
 // Final-pass output (Params.outMode)
 const OUT_SDR = 0       // clamped to [0, 1], as the WebGL renderer always did
 const OUT_EXTENDED = 1  // HDR, highlights fitted into the headroom
@@ -43,6 +44,7 @@ interface PassOptions {
   sharpness: number
   headroom: number
   srgbOut: number
+  showKey?: number
 }
 
 /**
@@ -263,6 +265,7 @@ export class GpuPipeline implements Renderer {
     showOriginal: boolean,
     rotation: number = 0,
     hdr: HdrOptions = SDR,
+    keyLayer: number | null = null,
   ): void {
     if (!this.original || this.destroyed || canvasWidth < 1 || canvasHeight < 1) return
     this.last = { adjustments, maskLayerAdjustments, rotation, showOriginal, hdr }
@@ -276,7 +279,7 @@ export class GpuPipeline implements Renderer {
     this.encodeFrame(encoder, this.last, {
       outMode: hdr.hdr ? OUT_EXTENDED : OUT_SDR,
       headroom: showHdr ? Math.max(1, hdr.headroom) : 1,
-    }, this.context.getCurrentTexture().createView(), HALF)
+    }, this.context.getCurrentTexture().createView(), HALF, keyLayer)
     this.device.queue.submit([encoder.finish()])
   }
 
@@ -308,6 +311,28 @@ export class GpuPipeline implements Renderer {
       width, height, HALF,
     )
     return { data: new Uint16Array(bytes.buffer as ArrayBuffer), width, height }
+  }
+
+  async readLayerInput(
+    adjustments: GlobalAdjustments,
+    maskLayerAdjustments: MaskAdjustments[],
+    layer: number,
+    rotation: number,
+    hdr: boolean,
+  ): Promise<LayerInput> {
+    const full = this.outputSize(rotation)
+    const scale = Math.min(1, 1024 / Math.max(full.width, full.height))
+    const width = Math.max(1, Math.round(full.width * scale))
+    const height = Math.max(1, Math.round(full.height * scale))
+    const bytes = await this.renderToBytes({
+      adjustments: { ...adjustments, sharpness: 0 },
+      maskLayerAdjustments: maskLayerAdjustments.slice(0, Math.max(0, layer)),
+      rotation,
+      showOriginal: layer < 0,
+      hdr: { hdr, display: false, headroom: 1 },
+    }, { outMode: OUT_LINEAR, headroom: 1 }, width, height, HALF)
+    const lut = halfLut()
+    return { data: Float32Array.from(new Uint16Array(bytes.buffer as ArrayBuffer), (h) => lut[h]), width, height }
   }
 
   async readHistogramData(): Promise<HistogramData> {
@@ -414,6 +439,7 @@ export class GpuPipeline implements Renderer {
     output: { outMode: number; headroom: number },
     target: GPUTextureView,
     format: GPUTextureFormat,
+    keyLayer: number | null = null,
   ): void {
     const original = this.original!
     const rotation = steps(frame.rotation)
@@ -431,10 +457,11 @@ export class GpuPipeline implements Renderer {
 
     const work = this.ensureWork(rotation)
     this.draw(encoder, this.adjustPipeline, original, this.whiteMask, frame.adjustments,
-      { ...base, hasMask: 0, directSample: 0, finalPass: 0, sharpness: 0 }, work.a.createView(), slot++)
+      { ...base, hasMask: 0, directSample: 0, finalPass: 0, sharpness: 0, showKey: keyLayer === -1 ? 1 : 0 }, work.a.createView(), slot++)
 
-    const sharpness = frame.adjustments.sharpness
-    const layers = Math.min(this.masks.length, frame.maskLayerAdjustments.length)
+    // A selection is shown as it is there: without the looks after it.
+    const sharpness = keyLayer === null ? frame.adjustments.sharpness : 0
+    const layers = Math.min(this.masks.length, frame.maskLayerAdjustments.length, keyLayer === null ? Infinity : keyLayer + 1)
     if (layers === 0) {
       this.draw(encoder, composite, work.a, this.whiteMask, null,
         { ...base, hasMask: 0, directSample: 0, finalPass: 1, sharpness }, target, slot++)
@@ -447,7 +474,7 @@ export class GpuPipeline implements Renderer {
       const dest = pingPong[i % 2]
       this.draw(encoder, isFinal ? composite : this.compositePipeline(HALF), source, this.masks[i],
         frame.maskLayerAdjustments[i],
-        { ...base, hasMask: 1, directSample: 0, finalPass: isFinal ? 1 : 0, sharpness },
+        { ...base, hasMask: 1, directSample: 0, finalPass: isFinal ? 1 : 0, sharpness, showKey: i === keyLayer ? 1 : 0 },
         isFinal ? target : dest.createView(), slot++)
       source = dest
     }
@@ -529,6 +556,7 @@ function packParams(layer: GlobalAdjustments | null, o: PassOptions): ArrayBuffe
   f[7] = o.sharpness
   f[8] = o.headroom
   i[9] = o.srgbOut
+  i[10] = o.showKey ?? 0
   f[12] = layer?.exposure ?? 0
   f[13] = layer?.contrast ?? 0
   f[14] = layer?.highlights ?? 0
@@ -550,5 +578,6 @@ function packParams(layer: GlobalAdjustments | null, o: PassOptions): ArrayBuffe
     f[36 + k] = layer?.hslSaturation?.[k] ?? 0
     f[44 + k] = layer?.hslLuminance?.[k] ?? 0
   }
+  f.set(qualifierUniforms(layer?.qualifier), 52)
   return buffer
 }

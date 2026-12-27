@@ -29,6 +29,8 @@ uniform float uMidtonesHue;
 uniform float uMidtonesSat;
 uniform float uHighlightsHue;
 uniform float uHighlightsSat;
+uniform vec4 uQualifier[3]; // qualifier.ts
+uniform int uShowKey;       // 1 = show what it selects
 
 //INCLUDE:layer-adjustments
 
@@ -45,7 +47,9 @@ void main() {
   uv = rotateUv(uv, uRotation);
   vec3 color = toP3(texture(uImage, uv).rgb);
 
+  float key = qualifierKey(color);
   color = applyLayerAdjustments(color);
+  if (uShowKey > 0) color = showSelection(color, key);
 
   fragColor = vec4(color, 1.0);
 }

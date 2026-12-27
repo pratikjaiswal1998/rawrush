@@ -3,6 +3,8 @@ import { useEditorStore } from '../state/editor-store'
 import type { AdjustmentTab, GlobalAdjustments } from '../state/types'
 import { sliderBar } from '../utils/slider-bar'
 import { SidebarSection } from './SidebarSection'
+import { Eyedropper, QualifierControls } from './QualifierControls'
+import type { QualifierLayer } from '../state/qualifier-store'
 
 // ---------------------------------------------------------------------------
 // Shared primitives
@@ -114,32 +116,14 @@ function HueReferenceBar({ baseHue }: { baseHue: number }) {
   )
 }
 
-export function HslSliders({ adjustments, onChange }: SectionProps) {
+export function HslSliders({ adjustments, onChange, layer }: SectionProps & { layer: QualifierLayer }) {
   const [activeChannel, setActiveChannel] = useState(0)
+  const [qualifying, setQualifying] = useState(false)
+  const q = adjustments.qualifier
   const ch = HSL_CHANNELS[activeChannel]
 
-  return (
+  const channelSliders = (
     <>
-      <div className="hsl-color-selector">
-        {HSL_CHANNELS.map((c, i) => {
-          const hasEdits =
-            adjustments.hslHue[i] !== 0 ||
-            adjustments.hslSaturation[i] !== 0 ||
-            adjustments.hslLuminance[i] !== 0
-          return (
-            <button
-              key={c.name}
-              className={`hsl-color-btn ${activeChannel === i ? 'active' : ''}`}
-              onClick={() => setActiveChannel(i)}
-              title={c.name}
-            >
-              <span className="hsl-color-dot" style={{ background: c.color }} />
-              <span className="hsl-color-name">{c.name}</span>
-              {hasEdits && <span className="hsl-color-edited" />}
-            </button>
-          )
-        })}
-      </div>
       <h4 className="section-title">{ch.name}</h4>
       <HueReferenceBar baseHue={ch.hue} />
       <Slider
@@ -177,6 +161,43 @@ export function HslSliders({ adjustments, onChange }: SectionProps) {
       />
     </>
   )
+
+  return (
+    <>
+      <div className={`hsl-color-selector${qualifying ? ' hsl-color-selector--qualifying' : ''}`}>
+        {HSL_CHANNELS.map((c, i) => {
+          const hasEdits =
+            adjustments.hslHue[i] !== 0 ||
+            adjustments.hslSaturation[i] !== 0 ||
+            adjustments.hslLuminance[i] !== 0
+          return (
+            <button
+              key={c.name}
+              className={`hsl-color-btn ${!qualifying && activeChannel === i ? 'active' : ''}`}
+              onClick={() => { setActiveChannel(i); setQualifying(false) }}
+              title={c.name}
+            >
+              <span className="hsl-color-dot" style={{ background: c.color }} />
+              <span className="hsl-color-name">{c.name}</span>
+              {hasEdits && <span className="hsl-color-edited" />}
+            </button>
+          )
+        })}
+        <button
+          className={`hsl-color-btn hsl-color-btn--qualifier ${qualifying ? 'active' : ''}`}
+          onClick={() => setQualifying(true)}
+          title="Pick a color in the photo and change only that"
+        >
+          <Eyedropper />
+          <span className="hsl-color-name">Qualifier</span>
+          {q && <span className="hsl-color-edited" />}
+        </button>
+      </div>
+      {qualifying
+        ? <QualifierControls key={layer} layer={layer} value={q} onChange={(v) => onChange('qualifier', v)} onBack={() => setQualifying(false)} />
+        : channelSliders}
+    </>
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +227,7 @@ export function AdjustmentPanel({ showAll = false }: { showAll?: boolean }) {
         <Slider label="Sharpness" value={adjustments.sharpness} min={0} max={100} onChange={(v) => setAdjustment('sharpness', v)} />
       </>)}
       {section('color', 'Color', <ColorSliders adjustments={adjustments} onChange={setAdjustment} />)}
-      {section('hsl', 'HSL', <HslSliders adjustments={adjustments} onChange={setAdjustment} />)}
+      {section('hsl', 'HSL', <HslSliders adjustments={adjustments} onChange={setAdjustment} layer="photo" />)}
     </div>
   )
 }

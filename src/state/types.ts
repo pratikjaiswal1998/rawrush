@@ -1,5 +1,22 @@
 import type { Mask } from '../masks/types'
 
+/** One color selected in the photo, with soft edges, and what's changed about it. */
+export interface Qualifier {
+  // What's selected, measured on what comes into the layer: moving its other
+  // sliders doesn't change the selection.
+  hue: number        // middle of the hues, 0 to 360
+  hueWidth: number   // degrees, 360 = all, grays too
+  satMin: number     // 0 to 100, as are the next three
+  satMax: number
+  lumMin: number
+  lumMax: number
+  softness: number   // 0 to 100
+  // What's changed
+  hueShift: number   // -180 to 180
+  satShift: number   // -100 to 100
+  lumShift: number   // -100 to 100
+}
+
 export interface GlobalAdjustments {
   // Light
   exposure: number     // -5 to 5
@@ -19,6 +36,7 @@ export interface GlobalAdjustments {
   hslHue: number[]        // 8 channels, -180 to 180
   hslSaturation: number[] // 8 channels, -100 to 100
   hslLuminance: number[]  // 8 channels, -100 to 100
+  qualifier: Qualifier | null
 
   // Color Grading (split toning)
   shadowsHue: number       // 0 to 360
@@ -46,6 +64,7 @@ export const DEFAULT_ADJUSTMENTS: GlobalAdjustments = {
   hslHue: [0, 0, 0, 0, 0, 0, 0, 0],
   hslSaturation: [0, 0, 0, 0, 0, 0, 0, 0],
   hslLuminance: [0, 0, 0, 0, 0, 0, 0, 0],
+  qualifier: null,
   shadowsHue: 220,
   shadowsSat: 0,
   midtonesHue: 0,
