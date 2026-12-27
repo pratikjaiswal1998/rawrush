@@ -4,6 +4,8 @@ import { useModeStore } from '../state/mode-store'
 import { Canvas } from './Canvas'
 import { LikeButton, ShareProgress } from './Likes'
 import { canLike, loadLikes, toggleLike, useLikesStore } from '../state/likes-store'
+import { RenameDialog } from './RenameDialog'
+import { useRenameStore } from '../state/rename-store'
 import { useShareProgress } from '../utils/share'
 import { Toolbar } from './Toolbar'
 import { Histogram } from './Histogram'
@@ -31,6 +33,9 @@ const TABS: { id: AdjustmentTab; label: string }[] = [
 
 // The bottom panel dragged all the way down: just its header and the tabs.
 const collapsedHeight = (sheet: HTMLElement) => sheet.querySelector<HTMLElement>('.tab-content')!.offsetTop
+
+/** Keys don't reach the photo behind a dialog. */
+const dialogOpen = () => useRenameStore.getState().photo !== null || useShareProgress.getState().progress !== null
 
 export function Editor() {
   const activeTab = useEditorStore((s) => s.activeTab)
@@ -185,7 +190,7 @@ export function Editor() {
       if (e.key.toLowerCase() !== 'l' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
       const t = e.target
       if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'checkbox')) return
-      if (!useShareProgress.getState().progress) toggleLike()
+      if (!dialogOpen()) toggleLike()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -198,7 +203,7 @@ export function Editor() {
       if (e.key.toLowerCase() !== 'd' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
       const t = e.target
       if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'checkbox')) return
-      void deletePhoto()
+      if (!dialogOpen()) void deletePhoto()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -207,7 +212,7 @@ export function Editor() {
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
+      if (e.target instanceof HTMLInputElement || dialogOpen()) return
       // The photo viewer has no editing: its keys mustn't change the photo.
       if (useModeStore.getState().mode === 'viewer') return
 
@@ -290,7 +295,7 @@ export function Editor() {
       if (t instanceof HTMLElement && t.isContentEditable) return
       if (t instanceof HTMLInputElement && (t.type !== 'range' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) return
       e.preventDefault()
-      if (useShareProgress.getState().progress) return
+      if (dialogOpen()) return
       browser.postMessage({ step, likedOnly: useLikesStore.getState().onlyLiked })
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -371,6 +376,7 @@ export function Editor() {
       </div>
 
       <ShareProgress />
+      <RenameDialog />
 
       {/* Loading overlay */}
       {isLoading && (

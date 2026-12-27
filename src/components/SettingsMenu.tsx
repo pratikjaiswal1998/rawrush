@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { RecentFile } from '../utils/recent-files'
+import { canRename, type RecentFile } from '../utils/recent-files'
+import { askRename } from '../state/rename-store'
 import { useEditorStore } from '../state/editor-store'
 import {
   applyLook,
@@ -157,6 +158,16 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
             </span>
             {onPhoto && <span className="ctx-key">{shortcut('V')}</span>}
           </button>
+          {canRename() && (
+            <button className="ctx-item" role="menuitem" onClick={() => {
+              const { fileName, fileSize } = useEditorStore.getState()
+              if (menu.target.kind === 'recent') askRename(menu.target.entry, onChanged)
+              else if (fileName) askRename({ fileName, fileSize: fileSize ?? undefined })
+              onClose()
+            }}>
+              <span>Rename…</span>
+            </button>
+          )}
           {onPhoto && (
             <>
               <button className="ctx-item" role="menuitem" onClick={() => { useEditorStore.getState().resetAdjustments(); onClose() }}>

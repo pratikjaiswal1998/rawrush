@@ -3,7 +3,9 @@ import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
 import { photoAcceptString } from '../utils/photo-formats'
 import { canPickNatively, pickNatively } from '../utils/native-pick'
+import { askRename } from '../state/rename-store'
 import {
+  canRename,
   getRecentFiles,
   saveRecentFile,
   deleteRecentFile,
@@ -59,7 +61,7 @@ export function RecentDropdown() {
     if (!open) return
     const handler = (e: PointerEvent) => {
       const t = e.target as Element
-      if (wrapRef.current && !wrapRef.current.contains(t) && !t.closest?.('.ctx-menu')) {
+      if (wrapRef.current && !wrapRef.current.contains(t) && !t.closest?.('.ctx-menu, .rename-backdrop')) {
         setOpen(false)
       }
     }
@@ -161,6 +163,14 @@ export function RecentDropdown() {
                   <span className="recent-dd-name" title={f.fileName}>{f.fileName}</span>
                   <span className="recent-dd-time">{relativeTime(f.openedAt)}</span>
                 </button>
+                {canRename() && f.path && (
+                  <button className="recent-dd-del recent-dd-rename" onClick={() => askRename(f, () => void refresh())}
+                    title="Rename this photo" aria-label={`Rename ${f.fileName}`}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+                      <path d="M4 20h4L19 9l-4-4L4 16z" />
+                    </svg>
+                  </button>
+                )}
                 <button
                   className="recent-dd-del"
                   onClick={() => void setRemoved(f, true)}

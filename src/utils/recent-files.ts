@@ -31,6 +31,7 @@ type SavesMessage =
   | { op: 'put'; file: string; json: string; ifAbsent?: boolean; modified?: number }
   | { op: 'recent'; limit: number }
   | { op: 'open'; path: string }
+  | { op: 'rename'; file: string; path?: string; to: string }
 
 const nativeSaves = () => window.webkit?.messageHandlers?.rawRushSaves
 
@@ -201,6 +202,18 @@ export function openSavedPhoto(entry: Pick<RecentFile, 'fileName' | 'path'>): bo
   callSaves({ op: 'open', path: entry.path ?? '' })
     .catch((e) => alert(`Couldn’t open ${entry.fileName}: ${e instanceof Error ? e.message : e}`))
   return true
+}
+
+/** The Mac app can rename photo files (the iPhone's are copies of those in Photos). */
+export const canRename = (): boolean => !!nativeSaves() && !!window.__rawRushApp?.rename
+
+/**
+ * Renames a photo's file, with its saved edits and like; `to` is without the
+ * extension, which stays. Answers its new file name.
+ */
+export async function renamePhotoFile(photo: Pick<RecentFile, 'fileName' | 'fileSize' | 'path'>, to: string): Promise<string> {
+  const reply = await callSaves({ op: 'rename', file: saveName(photo.fileName, photo.fileSize), path: photo.path, to })
+  return (reply as { fileName: string }).fileName
 }
 
 export async function getFileFromHandle(handle: FileSystemFileHandle): Promise<File | null> {

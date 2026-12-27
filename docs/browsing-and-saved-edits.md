@@ -178,6 +178,20 @@ Both move its save file to the Trash and take its like back. `showNext` then
 loads the folder's next photo, or the previous one after the last; with none
 left, `__rawEditorClosePhoto` empties the page.
 
+### Renaming a photo (Mac)
+
+A click on the name in the toolbar, Rename… in the right-click menu or the pencil
+in Recent opens `RenameDialog`. `renamePhoto` (`recent-edits.ts`) saves the open
+photo's edits, then `op: 'rename' {file, path, to}` renames the file where it is
+(`EditSaves.rename`): the extension stays, no other file is ever replaced
+(`RENAME_EXCL`), and the photo must still be the size its save says. Its save and
+like move to the new name, and the arrow keys and the page's file tokens follow.
+Saves and renames take turns, so none lands under the old name. A copy of the
+photo in another folder that shared its edits (same name and size) no longer does.
+
+Not on the iPhone: its photos are copies, and picking one again from Photos under
+its old name wouldn't find its edits.
+
 ### Moving edits saved by older builds
 
 Builds before this change kept edits in IndexedDB by name only. On the first

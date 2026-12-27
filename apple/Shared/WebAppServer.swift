@@ -42,6 +42,12 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         return token
     }
 
+    /// A photo was renamed: its tokens serve it under its new name.
+    func renamed(_ old: URL, to new: URL) {
+        lock.lock(); defer { lock.unlock() }
+        for (token, url) in externalFiles where url.standardizedFileURL == old.standardizedFileURL { externalFiles[token] = new }
+    }
+
     /// Serves a photo that isn't being opened, only until the next one is lent:
     /// sharing many photos mustn't push out the open one's token.
     func lend(_ url: URL) -> String {

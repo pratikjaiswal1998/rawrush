@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
-import { getRecentFile, saveRecentFile } from '../utils/recent-files'
+import { canRename, getRecentFile, saveRecentFile } from '../utils/recent-files'
+import { askRename } from '../state/rename-store'
 import { markEditBaseline, persistCurrentEdits } from '../utils/recent-edits'
 import { RecentDropdown } from './RecentDropdown'
 import { LikeButton, LikedOnlyPill, ShareButton } from './Likes'
@@ -197,7 +198,12 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-center">
-        {fileName && <span className="toolbar-filename">{fileName}</span>}
+        {fileName && (canRename() ? (
+          <button className="toolbar-filename toolbar-filename--rename" title="Rename this photo"
+            onClick={() => askRename({ fileName, fileSize: useEditorStore.getState().fileSize ?? undefined })}>
+            {fileName}
+          </button>
+        ) : <span className="toolbar-filename">{fileName}</span>)}
         <LikedOnlyPill />
       </div>
 
