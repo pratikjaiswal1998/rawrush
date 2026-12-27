@@ -1572,6 +1572,26 @@
   color: var(--text-primary);
 }
 
+/* ===== RENAMING (RenameDialog.tsx) ===== */
+.toolbar-filename--rename { padding: 3px 8px; border-radius: 6px; cursor: text; }
+.toolbar-filename--rename:hover { background: var(--bg-hover); color: var(--text-primary); }
+.recent-dd-rename:hover { background: var(--bg-hover); color: var(--text-primary); }
+.rename-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 18vh;
+  background: rgba(0, 0, 0, 0.35);
+}
+.ctx-menu.rename-box { position: static; width: 380px; max-width: calc(100vw - 24px); }
+.rename-box .ctx-sub { max-width: none; white-space: normal; }
+.rename-field { display: flex; align-items: center; gap: 6px; }
+.rename-field .ctx-name-input { flex: 1; min-width: 0; }
+.rename-ext { color: var(--text-secondary); }
+
 /* ===== LIKED PHOTOS (Likes.tsx) ===== */
 .like-btn--on,
 .liked-heart--on,

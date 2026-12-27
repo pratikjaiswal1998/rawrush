@@ -26,6 +26,11 @@ final class FolderBrowser {
 
     func setCurrent(_ url: URL) { queue.async { self.current = url } }
 
+    /// The current photo may have been renamed: go on from its new name.
+    func renamed(_ old: URL, to new: URL) {
+        queue.async { if self.current?.standardizedFileURL == old.standardizedFileURL { self.current = new } }
+    }
+
     /// The file `step` (±1) away from the last one, or `.end` past either end
     /// of the folder (or with nothing open). Calls back on the main queue.
     /// `where`: skips the files it's false for (only liked photos).
@@ -103,6 +108,8 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     /// Photos the app handed to the page, by save name (`<name> [<size>]`):
     /// a photo's save file records where it is, so Recent can open it again.
     private var photoPaths: [String: String] = [:]
+    /// The page renamed a photo: its old and new URL.
+    var onRename: ((URL, URL) -> Void)?
     init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool) -> Void, lend: @escaping (URL) -> String) {
         likes = LikedPhotos(folder: Self.likesFolder, resolve: { path in
             path.hasPrefix("/") && FileManager.default.isReadableFile(atPath: path) ? URL(fileURLWithPath: path) : nil
@@ -147,6 +154,69 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    private struct RenameError: LocalizedError { let errorDescription: String? }
+
+    /// Renames a photo's file where it is: `file` is its save name, `path` where
+    /// its save says it is (if it wasn't opened since launch), `to` the new name
+    /// without the extension, which stays. Never replaces another file. Its
+    /// edits and its like move along. Answers `{fileName, path}`.
+    private func rename(_ body: [String: Any]) throws -> Any {
+        let fm = FileManager.default
+        guard let file = body["file"] as? String, let to = body["to"] as? String else { throw CocoaError(.coderInvalidValue) }
+        guard let path = photoPaths[file] ?? (body["path"] as? String), path.hasPrefix("/"), fm.fileExists(atPath: path) else {
+            throw RenameError(errorDescription: "RawRush can’t find this photo any more. Open it again, then rename it.")
+        }
+        let old = URL(fileURLWithPath: path)
+        // Another photo may have taken this name since it was saved.
+        guard LikedPhotos.name(of: old) == file else {
+            throw RenameError(errorDescription: "The photo there has changed. Open it again, then rename it.")
+        }
+        let stem = to.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stem.isEmpty, !stem.hasPrefix("."), !stem.contains("/"), !stem.contains(":") else {
+            throw RenameError(errorDescription: "A name can’t be empty, start with a period, or contain / or :.")
+        }
+        let name = old.pathExtension.isEmpty ? stem : "\(stem).\(old.pathExtension)"
+        let new = old.deletingLastPathComponent().appendingPathComponent(name)
+        // Only upper or lower case differs: on most disks that's the same file.
+        let sameFile = (try? old.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier)
+            .flatMap { id in (try? new.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier).map { id.isEqual($0) } } ?? false
+        if renamex_np(old.path, new.path, sameFile ? 0 : UInt32(RENAME_EXCL)) != 0 {
+            let code = errno
+            if code == EEXIST { throw RenameError(errorDescription: "There’s already a “\(name)” in this folder.") }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
+        guard let newFile = LikedPhotos.name(of: new) else { throw CocoaError(.fileNoSuchFile) }
+        photoPaths[file] = nil
+        photoPaths[newFile] = new.path
+        for folder in [Self.folder, likes.folder] {
+            try moveRecord(in: folder, from: file, to: newFile, name: name, old: path, new: new.path)
+        }
+        DispatchQueue.main.async { self.onRename?(old, new) }
+        return ["fileName": name, "path": new.path]
+    }
+
+    /// A photo's save or like under its new name. If it was recorded for a copy
+    /// of the photo somewhere else, that one keeps it too.
+    private func moveRecord(in folder: URL, from file: String, to newFile: String, name: String, old: String, new: String) throws {
+        let fm = FileManager.default
+        let source = try SavedFiles.url(named: file, in: folder), target = try SavedFiles.url(named: newFile, in: folder)
+        guard let data = try? Data(contentsOf: source),
+              var record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        let elsewhere = (record["path"] as? String).map { $0 != old && fm.fileExists(atPath: $0) } ?? false
+        record["fileName"] = name
+        record["path"] = new
+        let json = try JSONSerialization.data(withJSONObject: record, options: [.prettyPrinted, .withoutEscapingSlashes])
+        // Edits left from an earlier photo of that name and size go to the Trash.
+        let caseOnly = source.lastPathComponent.lowercased() == target.lastPathComponent.lowercased()
+        if !caseOnly, fm.fileExists(atPath: target.path) { try fm.trashItem(at: target, resultingItemURL: nil) }
+        if caseOnly { try fm.removeItem(at: source) }
+        do { try json.write(to: target, options: .atomic) } catch {
+            if caseOnly { try? data.write(to: source) } // as it was
+            throw error
+        }
+        if !caseOnly, !elsewhere { try fm.removeItem(at: source) }
+    }
+
     private func handle(_ op: String, _ body: [String: Any]) throws -> Any {
         let fm = FileManager.default
         switch op {
@@ -176,6 +246,8 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             let found = fm.isReadableFile(atPath: path)
             DispatchQueue.main.async { self.onOpen(URL(fileURLWithPath: path), found) }
             return found
+        case "rename":
+            return try rename(body)
         case "recent":
             // The most recently opened or edited, newest first.
             return SavedFiles.newest((body["limit"] as? NSNumber)?.intValue ?? 10, in: Self.folder)
@@ -266,12 +338,16 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
                               onOpen: { [weak self] url, found in self?.reopen(url, found: found) },
                               lend: { handler.lend($0) })
         self.saves = saves
+        saves.onRename = { [weak self] old, new in
+            self?.browser.renamed(old, to: new)
+            handler.renamed(old, to: new)
+        }
         webView.configuration.userContentController.addScriptMessageHandler(saves, contentWorld: .page, name: "rawRushSaves")
         // What the page can ask of the app (src/raw/native-decode.ts), and how
         // far above SDR white the window's screen can show (src/state/hdr-store.ts).
         let headroom = (window.screen ?? NSScreen.main)?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
         webView.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, video: true, startInViewer: \(startInViewer)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
+            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, video: true, rename: true, startInViewer: \(startInViewer)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
                 + (CommandLine.arguments.contains("--snapshot") ? " window.__rawRushTest = true;" : ""),
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in

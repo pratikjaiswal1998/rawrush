@@ -45,8 +45,9 @@ interface Window {
 // screen can show (1 = SDR only), updated with a 'rawrush-screen' event.
 interface Window {
   // What the native app offers (macos/main.swift, ios/RawRush): pick = its own photo picker (iPhone);
+  // rename = it can rename photo files (Mac);
   // startInViewer = launched to open photos from Finder (Mac).
-  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean; video?: boolean; pick?: boolean; platform?: 'mac' | 'ios'; startInViewer?: boolean }
+  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean; video?: boolean; pick?: boolean; rename?: boolean; platform?: 'mac' | 'ios'; startInViewer?: boolean }
   __rawRushScreenInfo?: { headroom: number }
   __rawRushGpuError?: string
   // Test runs (--snapshot) only: the editor state for --eval scripts (main.tsx).

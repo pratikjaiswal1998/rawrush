@@ -13,6 +13,8 @@ Notable changes to RawRush. The format follows
   from every folder.
 - Share can send all liked photos at once, each with its own edits.
 - Mac: the arrow keys can show only a folder's liked photos.
+- Mac: rename a photo's file: click its name in the toolbar, or the pencil in
+  Recent. Its edits and like stay with it.
 
 ## [2.1.0] - 2026-12-25
 
