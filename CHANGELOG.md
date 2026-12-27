@@ -6,6 +6,14 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Like photos: a heart on every photo (in the toolbar on Mac and iPad, on the
+  photo on iPhone), or the L key. Recent has a Liked list with the liked photos
+  from every folder.
+- Share can send all liked photos at once, each with its own edits.
+- Mac: the arrow keys can show only a folder's liked photos.
+
 ## [2.1.0] - 2026-12-25
 
 ### Changed

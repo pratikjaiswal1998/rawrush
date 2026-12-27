@@ -53,7 +53,7 @@ iOS 18 or later, iPhone and iPad.
 - **Copies.** Every photo is copied to `Application Support/Photos/<uuid>/`
   (`PhotoImports`) so the HDR switch can decode it again and Recent can reopen
   it. At launch only the copies of the 20 photos opened or edited last are
-  kept, plus those that other apps handed over (`received-<uuid>/`) for as
+  kept, plus those of liked photos, and those that other apps handed over (`received-<uuid>/`) for as
   long as their edits are saved: the iPhone may have no other copy of those.
   iOS's own copy of a handed-over photo, in Documents › Inbox, is removed once
   it's copied.
@@ -80,4 +80,5 @@ iOS 18 or later, iPhone and iPad.
 - **HDR** follows the screen's `potentialEDRHeadroom`: iPhones with an XDR
   display show HDR; the simulator reports SDR. WebGPU (HDR) needs iOS 26; on
   older iOS the WebGL renderer shows SDR.
-- No folder browsing with arrow keys (no folders in Photos).
+- No folder browsing with arrow keys: albums are in the Photos picker. The heart
+  is on the photo (the toolbar has no room), and liked photos are in Recent › Liked.

@@ -9,7 +9,7 @@ All of them end up in `loadFile` (`Toolbar.tsx`):
 | Open button | `showOpenFilePicker` if present, else a hidden `<input type=file>` (`triggerFileInput`). In the Mac app, WKWebView answers with an `NSOpenPanel` (`runOpenPanelWith`) |
 | Finder (double-click, "Open With"), Dock drop, launch args | Swift `open(url, viewer: true)` → `__rawEditorOpenURL(…, viewer=true)`: the page switches to the photo viewer first |
 | File ▸ Open… (⌘O) | Swift `open(url)` → `__rawEditorOpenURL`, mode unchanged |
-| Arrow keys | Web posts ±1 → Swift `browse` → `__rawEditorOpenURL(…, browse=true)` |
+| Arrow keys | Web posts `{step: ±1, likedOnly}` → Swift `browse` → `__rawEditorOpenURL(…, browse=true)` |
 | Recent list | Mac app, save with a `path`: `openSavedPhoto` → Swift `open {path}` → `open(url)`, as from Finder; if the photo isn't there, an `NSOpenPanel` asks where it is now. Otherwise `RecentTab` / `RecentDropdown` ask for the file again, re-decode it, call `restoreImage` with the saved entry, then `markEditBaseline()` |
 
 Loads go through `enqueueLoad`: one at a time, and only the **newest** waiting
@@ -146,6 +146,19 @@ in both modes, so they stay in place when you switch.
   only another change saves it again.
 - Separately, `sessionStorage` (`raw-editor-session`) keeps the current edit
   across a page reload.
+
+### Liked photos
+
+`src/state/likes-store.ts` holds the liked photos (heart button or L, in
+`Likes.tsx`; the apps only). Each is a small JSON file, `{fileName, fileSize,
+likedAt, path}`, named like the photo's save, in Documents › RawRush likes
+(`LikedPhotos` in `apple/Shared`, ops `likeList`, `likePut`, `likeRemove`,
+`likeFile` of `rawRushSaves`; with `--saves-dir`, its Likes folder). The app adds
+`path`, and corrects it when a liked photo that had moved is opened again.
+
+"Arrow keys show only liked photos" (Recent › Liked, Mac) sends `likedOnly` with
+each step; `FolderBrowser` then skips files without a like. It isn't kept after a
+relaunch. Sharing them all: [export.md](export.md).
 
 ### Moving edits saved by older builds
 
