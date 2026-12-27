@@ -13,13 +13,24 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         .appendingPathComponent("RawRush saves", isDirectory: true)
     private static let presetsFolder = folder.deletingLastPathComponent()
         .appendingPathComponent("RawRush presets", isDirectory: true)
+    static let likesFolder = folder.deletingLastPathComponent()
+        .appendingPathComponent("RawRush likes", isDirectory: true)
     private let queue = DispatchQueue(label: "RawRush.EditSaves")
+    private let likes: LikedPhotos
     /// Recent asked for a photo: the app's copy, or nil if it's gone.
     private let onOpen: (URL?) -> Void
     /// Photos handed to the page, by save name (`<name> [<size>]`).
     private var photoPaths: [String: String] = [:]
 
-    init(onOpen: @escaping (URL?) -> Void) { self.onOpen = onOpen }
+    init(onOpen: @escaping (URL?) -> Void, lend: @escaping (URL) -> String) {
+        self.onOpen = onOpen
+        likes = LikedPhotos(folder: Self.likesFolder, resolve: PhotoImports.resolve, lend: lend)
+    }
+
+    /// Where each liked photo's copy is (in PhotoImports.folder).
+    static func likedCopies() -> [String] {
+        LikedPhotos(folder: likesFolder, resolve: PhotoImports.resolve, lend: { _ in "" }).paths
+    }
 
     /// Where each saved photo's copy is (in PhotoImports.folder), opened or edited last first.
     static func savedCopies() -> [String] {
@@ -31,9 +42,9 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     /// Remembers which copy a photo the page is about to open is.
     func notePhoto(_ url: URL) {
         queue.async {
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  let relative = PhotoImports.relativePath(of: url) else { return }
-            self.photoPaths["\(url.lastPathComponent) [\(size)]"] = relative
+            guard let name = LikedPhotos.name(of: url), let relative = PhotoImports.relativePath(of: url) else { return }
+            self.photoPaths[name] = relative
+            self.likes.found(name, at: relative)
         }
     }
 
@@ -101,7 +112,7 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             try fm.removeItem(at: url)
             return true
         default:
-            throw CocoaError(.featureUnsupported)
+            return try likes.handle(op, body, paths: photoPaths)
         }
     }
 }

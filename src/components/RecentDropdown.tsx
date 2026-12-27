@@ -14,6 +14,8 @@ import {
 import { markEditBaseline } from '../utils/recent-edits'
 import { decodePhoto, photoShown } from '../raw/decode-photo'
 import { createPortal } from 'react-dom'
+import { canLike, loadLikes, useLikesStore } from '../state/likes-store'
+import { LikedList } from './Likes'
 import { SettingsMenu, type SettingsMenuState } from './SettingsMenu'
 
 function relativeTime(ts: number): string {
@@ -28,6 +30,8 @@ function relativeTime(ts: number): string {
 }
 
 export function RecentDropdown() {
+  const [tab, setTab] = useState<'recent' | 'liked'>('recent')
+  const likedCount = useLikesStore((s) => s.photos.length)
   const restoreImage = useEditorStore((s) => s.restoreImage)
   const setLoading = useEditorStore((s) => s.setLoading)
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
@@ -46,7 +50,9 @@ export function RecentDropdown() {
   }, [])
 
   useEffect(() => {
-    if (open) void refresh()
+    if (!open) return
+    void refresh()
+    if (canLike()) void loadLikes().catch(() => {})
   }, [open, refresh])
 
   useEffect(() => {
@@ -112,7 +118,7 @@ export function RecentDropdown() {
       <button
         className={`toolbar-btn${open ? ' toolbar-btn--active' : ''}`}
         onClick={() => setOpen((v) => !v)}
-        title="Recent files"
+        title={canLike() ? 'Recent and liked photos' : 'Recent files'}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
@@ -122,7 +128,15 @@ export function RecentDropdown() {
 
       {open && (
         <div className="recent-dd-menu">
-          {files.length === 0 ? (
+          {canLike() && (
+            <div className="toolbar-mode recent-dd-tabs" role="group" aria-label="Show">
+              <button className={`toolbar-mode-btn${tab === 'recent' ? ' toolbar-mode-btn--on' : ''}`}
+                onClick={() => setTab('recent')} aria-pressed={tab === 'recent'}>Recent</button>
+              <button className={`toolbar-mode-btn${tab === 'liked' ? ' toolbar-mode-btn--on' : ''}`}
+                onClick={() => setTab('liked')} aria-pressed={tab === 'liked'}>Liked{likedCount > 0 && ` ${likedCount}`}</button>
+            </div>
+          )}
+          {tab === 'liked' ? <LikedList onClose={() => setOpen(false)} /> : files.length === 0 ? (
             <div className="recent-dd-empty">No recent files</div>
           ) : (
             files.map(({ removed, ...f }) => removed ? (

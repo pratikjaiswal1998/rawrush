@@ -92,16 +92,16 @@ async function encode(path: string, query: Record<string, string | number>, body
 }
 
 /** Writes an SDR render as a JPEG or PNG in its color space, with the photo's
- *  details (the apps). `quality` is 0 to 1. */
-export function encodePhoto(photo: SdrRender, format: 'jpeg' | 'png', quality: number): Promise<Blob> {
+ *  details (the apps), or those of `details`' photo. `quality` is 0 to 1. */
+export function encodePhoto(photo: SdrRender, format: 'jpeg' | 'png', quality: number, details = shownDetails): Promise<Blob> {
   const { data, width, height, colorSpace } = photo
-  return encode('/__encode', { w: width, h: height, space: colorSpace, format, quality, details: shownDetails }, bodyOf(data), `image/${format}`)
+  return encode('/__encode', { w: width, h: height, space: colorSpace, format, quality, details }, bodyOf(data), `image/${format}`)
 }
 
 /** Writes an HDR render as a JPEG with a gain map, with the photo's details
  *  (the Mac app on macOS 15+, the iPhone app). `quality` is 0 to 1. */
-export function encodeHdrJpeg({ data, width, height }: HdrRender, quality: number): Promise<Blob> {
-  return encode('/__encode-hdr', { w: width, h: height, quality, details: shownDetails }, bodyOf(data), 'image/jpeg')
+export function encodeHdrJpeg({ data, width, height }: HdrRender, quality: number, details = shownDetails): Promise<Blob> {
+  return encode('/__encode-hdr', { w: width, h: height, quality, details }, bodyOf(data), 'image/jpeg')
 }
 
 /** How far above SDR white an HLG (Dolby Vision) video goes: 1000 / 203 nits. */

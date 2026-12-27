@@ -28,14 +28,15 @@ final class FolderBrowser {
 
     /// The file `step` (±1) away from the last one, or `.end` past either end
     /// of the folder (or with nothing open). Calls back on the main queue.
-    func step(_ step: Int, completion: @escaping (Outcome) -> Void) {
+    /// `where`: skips the files it's false for (only liked photos).
+    func step(_ step: Int, where wanted: ((URL) -> Bool)? = nil, completion: @escaping (Outcome) -> Void) {
         queue.async {
-            let outcome = self.resolve(step)
+            let outcome = self.resolve(step, wanted)
             DispatchQueue.main.async { completion(outcome) }
         }
     }
 
-    private func resolve(_ step: Int) -> Outcome {
+    private func resolve(_ step: Int, _ wanted: ((URL) -> Bool)?) -> Outcome {
         guard let current else { return .end }
         let folder = current.deletingLastPathComponent()
         let names: [String]
@@ -52,9 +53,9 @@ final class FolderBrowser {
         // if the current file was renamed or deleted meanwhile.
         let name = current.lastPathComponent
         let before = { (a: String, b: String) in a.localizedStandardCompare(b) == .orderedAscending }
-        let target = step > 0
-            ? names.filter { before(name, $0) }.min(by: before)
-            : names.filter { before($0, name) }.max(by: before)
+        let there = names.filter { step > 0 ? before(name, $0) : before($0, name) }
+            .filter { wanted?(folder.appendingPathComponent($0)) ?? true }
+        let target = step > 0 ? there.min(by: before) : there.max(by: before)
         guard let target else { return .end }
         let url = folder.appendingPathComponent(target)
         self.current = url
@@ -86,6 +87,15 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RawRush presets", isDirectory: true)
     }()
+    /// Liked photos (likes-store.ts), next to the saves: Documents › RawRush likes.
+    private static let likesFolder: URL = {
+        if CommandLine.arguments.contains("--saves-dir") {
+            return folder.appendingPathComponent("Likes", isDirectory: true)
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RawRush likes", isDirectory: true)
+    }()
+    let likes: LikedPhotos
     private let queue = DispatchQueue(label: "RawRush.EditSaves")
     private let onWriteError: (Error) -> Void
     /// Recent asked to open a photo: its URL, and whether it's still there.
@@ -93,15 +103,19 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     /// Photos the app handed to the page, by save name (`<name> [<size>]`):
     /// a photo's save file records where it is, so Recent can open it again.
     private var photoPaths: [String: String] = [:]
-    init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool) -> Void) {
+    init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool) -> Void, lend: @escaping (URL) -> String) {
+        likes = LikedPhotos(folder: Self.likesFolder, resolve: { path in
+            path.hasPrefix("/") && FileManager.default.isReadableFile(atPath: path) ? URL(fileURLWithPath: path) : nil
+        }, lend: lend)
         self.onWriteError = onWriteError
         self.onOpen = onOpen
     }
 
     func notePhoto(_ url: URL) {
         queue.async {
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return }
-            self.photoPaths["\(url.lastPathComponent) [\(size)]"] = url.path
+            guard let name = LikedPhotos.name(of: url) else { return }
+            self.photoPaths[name] = url.path
+            self.likes.found(name, at: url.path)
         }
     }
 
@@ -179,7 +193,7 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { NSWorkspace.shared.open(Self.presetsFolder) }
             return true
         default:
-            throw CocoaError(.featureUnsupported)
+            return try likes.handle(op, body, paths: photoPaths)
         }
     }
 }
@@ -236,18 +250,21 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         window.collectionBehavior.insert(.fullScreenPrimary)
         super.init(window: window)
         placeWindow(window)
-        schemeHandler.onShare = { [weak self] file, rect in self?.share(file, from: rect) }
+        schemeHandler.onShare = { [weak self] files, rect in self?.share(files, from: rect) }
 
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         // Arrow keys in the page ask for the previous (-1) / next (1) photo.
         webView.configuration.userContentController.add(ScriptMessageRelay { [weak self] body in
-            guard let step = (body as? NSNumber)?.intValue, step != 0 else { return }
-            self?.browse(step > 0 ? 1 : -1)
+            guard let self, let body = body as? [String: Any], let step = (body["step"] as? NSNumber)?.intValue, step != 0 else { return }
+            self.likedOnly = body["likedOnly"] as? Bool ?? false
+            self.browse(step > 0 ? 1 : -1)
         }, name: "rawEditorBrowse")
+        let handler = schemeHandler
         let saves = EditSaves(onWriteError: { [weak self] error in self?.reportSaveError(error) },
-                              onOpen: { [weak self] url, found in self?.reopen(url, found: found) })
+                              onOpen: { [weak self] url, found in self?.reopen(url, found: found) },
+                              lend: { handler.lend($0) })
         self.saves = saves
         webView.configuration.userContentController.addScriptMessageHandler(saves, contentWorld: .page, name: "rawRushSaves")
         // What the page can ask of the app (src/raw/native-decode.ts), and how
@@ -303,9 +320,12 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         load(url, browse: false, viewer: viewer)
     }
 
-    // Arrow keys: the previous/next photo in the current photo's folder.
+    // Arrow keys: the previous/next photo in the current photo's folder, or
+    // the previous/next liked one there.
+    private var likedOnly = false
     func browse(_ step: Int) {
-        browser.step(step) { [weak self] outcome in
+        let likes = likedOnly ? saves?.likes : nil
+        browser.step(step, where: likes.map { likes in { LikedPhotos.name(of: $0).map(likes.contains) ?? false } }) { [weak self] outcome in
             guard let self else { return }
             switch outcome {
             case .file(let url): self.load(url, browse: true)
@@ -346,23 +366,23 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     }
 
     // The page's Share button: the macOS share menu (AirDrop, Messages, Mail,
-    // Notes, Photos…) for the photo with its edits, under the button.
+    // Notes, Photos…) for photos with their edits, under the button.
     private var sharePicker: NSSharingServicePicker?
     /// Test runs (`--snapshot`) don't show the menu (it could take the
     /// user's clicks); they report what it would show in the status JSON.
     private(set) var shareReportForTesting = ""
 
-    func share(_ file: URL, from rect: CGRect) {
+    func share(_ files: [URL], from rect: CGRect) {
         // CSS pixels are the web view's points (the page isn't zoomed).
         var anchor = NSRect(x: rect.minX, y: rect.minY, width: max(rect.width, 1), height: max(rect.height, 1))
         if !webView.isFlipped { anchor.origin.y = webView.bounds.height - anchor.maxY }
         let below: NSRectEdge = webView.isFlipped ? .maxY : .minY
         if CommandLine.arguments.contains("--snapshot") {
-            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            shareReportForTesting = "\(file.path) \(size) bytes at [\(Int(anchor.minX)),\(Int(anchor.minY)),\(Int(anchor.width)),\(Int(anchor.height))] in \(Int(webView.bounds.width))x\(Int(webView.bounds.height)) flipped:\(webView.isFlipped)"
+            let list = files.map { "\($0.path) \((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) bytes" }
+            shareReportForTesting = "\(list.joined(separator: "; ")) at [\(Int(anchor.minX)),\(Int(anchor.minY)),\(Int(anchor.width)),\(Int(anchor.height))] in \(Int(webView.bounds.width))x\(Int(webView.bounds.height)) flipped:\(webView.isFlipped)"
             return
         }
-        let picker = NSSharingServicePicker(items: [file])
+        let picker = NSSharingServicePicker(items: files)
         sharePicker = picker
         picker.show(relativeTo: anchor, of: webView, preferredEdge: below)
     }

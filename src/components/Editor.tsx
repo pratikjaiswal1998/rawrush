@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { startUndoStep, useEditorStore } from '../state/editor-store'
 import { useModeStore } from '../state/mode-store'
 import { Canvas } from './Canvas'
+import { LikeButton, ShareProgress } from './Likes'
+import { canLike, loadLikes, toggleLike, useLikesStore } from '../state/likes-store'
+import { useShareProgress } from '../utils/share'
 import { Toolbar } from './Toolbar'
 import { Histogram } from './Histogram'
 import { AdjustmentPanel } from './AdjustmentPanel'
@@ -173,6 +176,20 @@ export function Editor() {
     }
   }, [])
 
+  // The liked photos, and L to like the open one, also in the photo viewer.
+  useEffect(() => {
+    if (!canLike()) return
+    void loadLikes().catch((e) => console.warn('Couldn’t read the liked photos:', e))
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'l' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+      const t = e.target
+      if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'checkbox')) return
+      if (!useShareProgress.getState().progress) toggleLike()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -259,7 +276,8 @@ export function Editor() {
       if (t instanceof HTMLElement && t.isContentEditable) return
       if (t instanceof HTMLInputElement && (t.type !== 'range' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) return
       e.preventDefault()
-      browser.postMessage(step)
+      if (useShareProgress.getState().progress) return
+      browser.postMessage({ step, likedOnly: useLikesStore.getState().onlyLiked })
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -275,6 +293,7 @@ export function Editor() {
         <div className="editor-canvas-area">
           <Canvas />
           <Histogram />
+          <LikeButton onPhoto />
         </div>
 
         {/* Desktop sidebar — all panels stacked, hidden on mobile via CSS */}
@@ -336,6 +355,8 @@ export function Editor() {
           <ExportDialog />
         </div>
       </div>
+
+      <ShareProgress />
 
       {/* Loading overlay */}
       {isLoading && (

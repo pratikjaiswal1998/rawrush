@@ -21,7 +21,17 @@ function getRawWorker(): Worker {
 
 const WORKER_TIMEOUT = 30_000 // 30s timeout
 
-function processFileInWorker(file: File): Promise<{ data: ImagePixels; width: number; height: number; orientation: number }> {
+// The worker takes one photo at a time (its reply doesn't say which it is), and
+// a photo can be opened while the liked ones are being prepared for sharing.
+let workerTurn: Promise<unknown> = Promise.resolve()
+
+function processFileInWorker(file: File): ReturnType<typeof workerDecode> {
+  const run = workerTurn.then(() => workerDecode(file))
+  workerTurn = run.catch(() => {})
+  return run
+}
+
+function workerDecode(file: File): Promise<{ data: ImagePixels; width: number; height: number; orientation: number }> {
   return new Promise((resolve, reject) => {
     const worker = getRawWorker()
     // On timeout, kill the worker: otherwise it keeps decoding in the
@@ -87,6 +97,16 @@ async function processFileOnMainThread(file: File): Promise<{ data: ImagePixels;
   }
 
   return { data: floats, width: w, height: h, orientation: 1 }
+}
+
+/** The rotation (degrees) an EXIF orientation asks for. */
+export function exifOrientationToRotation(orientation: number): number {
+  switch (orientation) {
+    case 3: return 180
+    case 6: return 90
+    case 8: return 270
+    default: return 0
+  }
 }
 
 /** Decodes a photo: its HDR version when HDR is on and it has one. */

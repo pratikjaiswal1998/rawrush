@@ -23,12 +23,13 @@ interface Window {
 }
 
 // Only inside the native macOS wrapper: arrow keys ask it for the previous
-// (-1) or next (1) photo in the current photo's folder, and rawRushSaves reads
-// and writes the save files in Documents › RawRush saves (recent-files.ts).
+// (-1) or next (1) photo in the current photo's folder, or liked photo there,
+// and rawRushSaves reads and writes the save files in Documents › RawRush saves
+// (recent-files.ts) and the likes (likes-store.ts).
 interface Window {
   webkit?: {
     messageHandlers?: {
-      rawEditorBrowse?: { postMessage: (step: number) => void }
+      rawEditorBrowse?: { postMessage: (message: { step: number; likedOnly: boolean }) => void }
       rawRushSaves?: { postMessage: (message: object) => Promise<unknown> }
     }
   }

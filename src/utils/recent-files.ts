@@ -195,7 +195,7 @@ export async function deleteRecentFile(fileName: string, fileSize?: number): Pro
  * says so and asks for the photo again. False if this isn't the app, or on
  * the Mac when the entry has no path.
  */
-export function openSavedPhoto(entry: RecentFile): boolean {
+export function openSavedPhoto(entry: Pick<RecentFile, 'fileName' | 'path'>): boolean {
   const ios = window.__rawRushApp?.platform === 'ios'
   if (!nativeSaves() || (!entry.path && !ios)) return false
   callSaves({ op: 'open', path: entry.path ?? '' })
