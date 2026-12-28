@@ -4,6 +4,7 @@ import { useModeStore } from '../state/mode-store'
 import { Canvas } from './Canvas'
 import { LikeButton, ShareProgress } from './Likes'
 import { canLike, loadLikes, toggleLike, useLikesStore } from '../state/likes-store'
+import { arrowKeyList, useSortStore } from '../state/sort-store'
 import { RenameDialog } from './RenameDialog'
 import { useRenameStore } from '../state/rename-store'
 import { useShareProgress } from '../utils/share'
@@ -280,7 +281,8 @@ export function Editor() {
     }
   }, [])
 
-  // Arrow keys step to the previous/next photo in the current photo's folder.
+  // Arrow keys step to the previous/next photo in the current photo's folder,
+  // or in the name-sorted Recent or Liked list it was opened from.
   // Only in the Mac app: a web page can't list a folder. Left/Right always
   // browse (as in Lightroom); Up/Down browse too, except on a focused slider,
   // which they nudge. Never while typing in a field.
@@ -296,7 +298,9 @@ export function Editor() {
       if (t instanceof HTMLInputElement && (t.type !== 'range' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) return
       e.preventDefault()
       if (dialogOpen()) return
-      browser.postMessage({ step, likedOnly: useLikesStore.getState().onlyLiked })
+      const { onlyLiked: likedOnly, photos } = useLikesStore.getState()
+      const list = likedOnly ? arrowKeyList(photos, useSortStore.getState().liked) : []
+      browser.postMessage(list.length > 0 ? { step, likedOnly, list } : { step, likedOnly })
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)

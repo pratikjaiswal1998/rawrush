@@ -17,7 +17,7 @@ import { markEditBaseline } from '../utils/recent-edits'
 import { decodePhoto, photoShown } from '../raw/decode-photo'
 import { createPortal } from 'react-dom'
 import { canLike, loadLikes, useLikesStore } from '../state/likes-store'
-import { sorted, useSortStore } from '../state/sort-store'
+import { arrowKeyList, sorted, useSortStore } from '../state/sort-store'
 import { LikedList } from './Likes'
 import { SortSelect } from './SortSelect'
 import { SettingsMenu, type SettingsMenuState } from './SettingsMenu'
@@ -73,7 +73,7 @@ export function RecentDropdown() {
   }, [open])
 
   const handleReload = async (recent: RecentFile) => {
-    if (openSavedPhoto(recent)) { setOpen(false); return }
+    if (openSavedPhoto(recent, arrowKeyList(files.filter((f) => !f.removed), order))) { setOpen(false); return }
     // iPhone: the photo's copy is gone (or was never kept): pick it again;
     // its saved edits come back on open.
     if (canPickNatively()) { setOpen(false); pickNatively(); return }
@@ -145,7 +145,7 @@ export function RecentDropdown() {
             <div className="recent-dd-empty">No recent files</div>
           ) : (
             <>
-            <SortSelect list="recent" />
+            <SortSelect list="recent" photos={files} />
             {sorted(files, order, (f) => f.openedAt).map(({ removed, ...f }) => removed ? (
               <div key={`${f.fileName} [${f.fileSize}]`} className="recent-dd-item recent-dd-item--removed">
                 <div className="recent-dd-load">

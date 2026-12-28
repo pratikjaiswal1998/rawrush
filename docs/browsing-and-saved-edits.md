@@ -165,6 +165,13 @@ relaunch. Sharing them all: [export.md](export.md).
 `src/state/sort-store.ts` keeps each list's order (time or name, either way) in
 localStorage (`rawrush-list-sort`). Time is `openedAt` in Recent and `likedAt` in
 Liked. Recent still holds the 10 latest photos; the order only arranges those.
+Names compare without the file type.
+
+Sorted by name, a list also sets the arrow keys' order on the Mac: opening a photo
+from it (or choosing the order while its photo is open) sends the list's paths, and
+`FolderBrowser` goes through those, across folders, skipping files that are gone.
+"Liked only" does the same with the liked photos. Sorted by time, or with the photo
+opened any other way, the arrow keys stay in its folder.
 
 ### Deleting a photo
 

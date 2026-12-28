@@ -26,12 +26,13 @@ interface Window {
 
 // Only inside the native macOS wrapper: arrow keys ask it for the previous
 // (-1) or next (1) photo in the current photo's folder, or liked photo there,
+// or in `list` (paths); a `list` without a step is the one to go through next.
 // and rawRushSaves reads and writes the save files in Documents › RawRush saves
 // (recent-files.ts) and the likes (likes-store.ts).
 interface Window {
   webkit?: {
     messageHandlers?: {
-      rawEditorBrowse?: { postMessage: (message: { step: number; likedOnly: boolean }) => void }
+      rawEditorBrowse?: { postMessage: (message: { step: number; likedOnly: boolean; list?: string[] } | { list: string[] }) => void }
       rawRushSaves?: { postMessage: (message: object) => Promise<unknown> }
     }
   }

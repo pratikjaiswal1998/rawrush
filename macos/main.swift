@@ -20,15 +20,26 @@ import WebKit
 final class FolderBrowser {
     enum Outcome { case file(URL), end, unreadable(folder: URL, Error) }
 
-
     private let queue = DispatchQueue(label: "RAWEditor.FolderBrowser")
     private var current: URL?
+    // A list to step through instead of the folder, while the current photo is
+    // in it: the one the photo was opened from, or all liked photos.
+    private var list: [URL] = []
+    private var likedList: [URL]?
 
-    func setCurrent(_ url: URL) { queue.async { self.current = url } }
+    /// `list`: the photos of the list it was opened from, in that list's order.
+    func setCurrent(_ url: URL, list: [URL] = []) { queue.async { self.current = url; self.list = list } }
+    func setList(_ list: [URL]) { queue.async { self.list = list } }
+    /// With "Liked only" and liked photos sorted by name: those, in that order.
+    func setLikedList(_ list: [URL]?) { queue.async { self.likedList = list } }
 
     /// The current photo may have been renamed: go on from its new name.
     func renamed(_ old: URL, to new: URL) {
-        queue.async { if self.current?.standardizedFileURL == old.standardizedFileURL { self.current = new } }
+        let same = { (url: URL) in url.standardizedFileURL == old.standardizedFileURL }
+        queue.async {
+            if self.current.map(same) == true { self.current = new }
+            self.list = self.list.map { same($0) ? new : $0 }
+        }
     }
 
     /// The file `step` (±1) away from the last one, or `.end` past either end
@@ -54,6 +65,20 @@ final class FolderBrowser {
 
     private func resolve(_ step: Int, _ wanted: ((URL) -> Bool)?) -> Outcome {
         guard let current else { return .end }
+        let list = likedList ?? self.list
+        if let at = list.firstIndex(where: { $0.standardizedFileURL == current.standardizedFileURL }) {
+            // Files that are gone (moved, trashed, on an unplugged disk) are skipped.
+            var next = at + step
+            while list.indices.contains(next) {
+                let url = list[next]
+                if FileManager.default.isReadableFile(atPath: url.path), wanted?(url) ?? true {
+                    self.current = url
+                    return .file(url)
+                }
+                next += step
+            }
+            return .end
+        }
         let folder = current.deletingLastPathComponent()
         let names: [String]
         do {
@@ -160,13 +185,13 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     private let queue = DispatchQueue(label: "RawRush.EditSaves")
     private let onWriteError: (Error) -> Void
     /// Recent asked to open a photo: its URL, and whether it's still there.
-    private let onOpen: (URL, Bool) -> Void
+    private let onOpen: (URL, Bool, [URL]) -> Void
     /// Photos the app handed to the page, by save name (`<name> [<size>]`):
     /// a photo's save file records where it is, so Recent can open it again.
     private var photoPaths: [String: String] = [:]
     /// The page renamed a photo: its old and new URL.
     var onRename: ((URL, URL) -> Void)?
-    init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool) -> Void, lend: @escaping (URL) -> String) {
+    init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool, [URL]) -> Void, lend: @escaping (URL) -> String) {
         likes = LikedPhotos(folder: Self.likesFolder, resolve: { path in
             path.hasPrefix("/") && FileManager.default.isReadableFile(atPath: path) ? URL(fileURLWithPath: path) : nil
         }, lend: lend)
@@ -325,7 +350,8 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             // Recent: open the photo where its save says it is, as if from Finder.
             guard let path = body["path"] as? String, path.hasPrefix("/") else { throw CocoaError(.fileNoSuchFile) }
             let found = fm.isReadableFile(atPath: path)
-            DispatchQueue.main.async { self.onOpen(URL(fileURLWithPath: path), found) }
+            let list = (body["list"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }
+            DispatchQueue.main.async { self.onOpen(URL(fileURLWithPath: path), found, list) }
             return found
         case "rename":
             return try rename(body)
@@ -410,13 +436,16 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         webView.setValue(false, forKey: "drawsBackground")
         // Arrow keys in the page ask for the previous (-1) / next (1) photo.
         webView.configuration.userContentController.add(ScriptMessageRelay { [weak self] body in
-            guard let self, let body = body as? [String: Any], let step = (body["step"] as? NSNumber)?.intValue, step != 0 else { return }
+            guard let self, let body = body as? [String: Any] else { return }
+            let list = (body["list"] as? [String])?.map { URL(fileURLWithPath: $0) }
+            guard let step = (body["step"] as? NSNumber)?.intValue, step != 0 else { self.browser.setList(list ?? []); return }
             self.likedOnly = body["likedOnly"] as? Bool ?? false
+            self.browser.setLikedList(self.likedOnly ? list : nil)
             self.browse(step > 0 ? 1 : -1)
         }, name: "rawEditorBrowse")
         let handler = schemeHandler
         let saves = EditSaves(onWriteError: { [weak self] error in self?.reportSaveError(error) },
-                              onOpen: { [weak self] url, found in self?.reopen(url, found: found) },
+                              onOpen: { [weak self] url, found, list in self?.reopen(url, found: found, list: list) },
                               lend: { handler.lend($0) })
         self.saves = saves
         saves.onDeleteAsk = { [weak self] photo, answer in self?.askDelete(photo, answer) ?? answer("cancel") }
@@ -474,14 +503,14 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     // Open a file from Finder / File ▸ Open… / Recent; the arrow keys then
     // step through its folder. `viewer`: show it in the photo viewer (opened
     // from Finder or the Dock); otherwise the page keeps its mode.
-    func open(_ url: URL, viewer: Bool = false) {
-        browser.setCurrent(url)
+    func open(_ url: URL, viewer: Bool = false, list: [URL] = []) {
+        browser.setCurrent(url, list: list)
         saves?.removed.restore(url)
         load(url, browse: false, viewer: viewer)
     }
 
-    // Arrow keys: the previous/next photo in the current photo's folder, or
-    // the previous/next liked one there.
+    // Arrow keys: the previous/next photo in the current photo's folder (or the
+    // previous/next liked one there), or in the name-sorted list it's from.
     private var likedOnly = false
     func browse(_ step: Int) {
         browser.step(step, where: shown) { [weak self] outcome in
@@ -603,8 +632,8 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
 
     // Recent: open the photo where its save file says it is, as if from
     // Finder. If it isn't there any more, ask where it is now.
-    private func reopen(_ url: URL, found: Bool) {
-        if found { open(url); return }
+    private func reopen(_ url: URL, found: Bool, list: [URL]) {
+        if found { open(url, list: list); return }
         if Self.answerPanelForTesting({ [weak self] picked in if let picked { self?.open(picked) } }) { return }
         guard let window else { return }
         let folder = url.deletingLastPathComponent()

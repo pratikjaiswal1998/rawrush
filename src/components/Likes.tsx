@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useEditorStore } from '../state/editor-store'
 import { canLike, isLiked, likeKey, setLiked, toggleLike, useLikesStore, type LikedPhoto } from '../state/likes-store'
-import { sorted, useSortStore } from '../state/sort-store'
+import { arrowKeyList, sorted, useSortStore } from '../state/sort-store'
 import { openSavedPhoto } from '../utils/recent-files'
 import { SortSelect } from './SortSelect'
 import { cancelSharing, shareLiked, sharePhoto, useShareProgress } from '../utils/share'
@@ -76,7 +76,7 @@ export function LikedList({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      {listed.length > 0 && <SortSelect list="liked" />}
+      {listed.length > 0 && <SortSelect list="liked" photos={listed} />}
       {listed.length === 0 ? (
         <div className="recent-dd-empty">Tap the heart on a photo to collect it here</div>
       ) : (
@@ -85,7 +85,7 @@ export function LikedList({ onClose }: { onClose: () => void }) {
             const liked = isLiked(photos, p)
             return (
               <div key={likeKey(p)} className={`recent-dd-item${liked ? '' : ' liked-item--off'}`}>
-                <button className="recent-dd-load" onClick={() => { openSavedPhoto(p); onClose() }}>
+                <button className="recent-dd-load" onClick={() => { openSavedPhoto(p, arrowKeyList(listed, order)); onClose() }}>
                   <span className="recent-dd-name" title={p.path ?? p.fileName}>{p.fileName}</span>
                   {folderOf(p) && <span className="recent-dd-time">{folderOf(p)}</span>}
                 </button>
