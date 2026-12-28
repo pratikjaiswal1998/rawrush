@@ -1,6 +1,6 @@
 import { useEditorStore } from '../state/editor-store'
 import { loadLikes } from '../state/likes-store'
-import { renamePhotoFile, saveRecentFile, updateRecentFileSettings, type RecentFile } from './recent-files'
+import { duplicatePhotoFile, renamePhotoFile, saveRecentFile, updateRecentFileSettings, type RecentFile } from './recent-files'
 import type { EditorStore } from '../state/editor-store'
 
 // Settings of the current photo as they were right after it loaded. Photos
@@ -52,6 +52,14 @@ export function renamePhoto(photo: Pick<RecentFile, 'fileName' | 'fileSize' | 'p
       if (untouched) markEditBaseline()
     }
     await loadLikes().catch(() => {})
+  })
+}
+
+/** Duplicates a photo with its edits, also those not saved yet, and opens the copy. */
+export function duplicatePhoto(photo: Pick<RecentFile, 'fileName' | 'fileSize' | 'path'>): Promise<void> {
+  return inTurn(async () => {
+    await persistNow()
+    await duplicatePhotoFile(photo)
   })
 }
 

@@ -20,6 +20,8 @@ Notable changes to RawRush. The format follows
   its own order. Names compare without the file type (01.png, 02.jpg, 04.png).
 - Mac: with a list sorted by name, the arrow keys go through that list in its
   order, also from one folder to another.
+- Mac: Duplicate in the right-click menu copies the photo, with its edits, and
+  opens the copy. Each has its own edits from then on.
 - Mac: rename a photo's file: click its name in the toolbar, or the pencil in
   Recent. Its edits and like stay with it.
 

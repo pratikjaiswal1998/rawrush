@@ -42,6 +42,16 @@ final class FolderBrowser {
         }
     }
 
+    /// The current photo is now `copy`, which comes right after `photo` in the list.
+    func duplicated(_ photo: URL, as copy: URL) {
+        queue.async {
+            if let at = self.list.firstIndex(where: { $0.standardizedFileURL == photo.standardizedFileURL }) {
+                self.list.insert(copy, at: at + 1)
+            }
+            self.current = copy
+        }
+    }
+
     /// The file `step` (±1) away from the last one, or `.end` past either end
     /// of the folder (or with nothing open). Calls back on the main queue.
     /// `where`: skips the files it's false for (only liked photos).
@@ -191,6 +201,8 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
     private var photoPaths: [String: String] = [:]
     /// The page renamed a photo: its old and new URL.
     var onRename: ((URL, URL) -> Void)?
+    /// The page duplicated a photo: its URL and the copy's, to open.
+    var onDuplicate: ((URL, URL) -> Void)?
     init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool, [URL]) -> Void, lend: @escaping (URL) -> String) {
         likes = LikedPhotos(folder: Self.likesFolder, resolve: { path in
             path.hasPrefix("/") && FileManager.default.isReadableFile(atPath: path) ? URL(fileURLWithPath: path) : nil
@@ -288,6 +300,52 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         return ["fileName": name, "path": new.path]
     }
 
+    /// Copies a photo's file next to it ("x copy.jpg", as Finder names it), with
+    /// its saved edits. Never replaces a file.
+    private func duplicate(_ body: [String: Any]) throws -> Any {
+        let fm = FileManager.default
+        guard let file = body["file"] as? String else { throw CocoaError(.coderInvalidValue) }
+        guard let path = photoPaths[file] ?? (body["path"] as? String), path.hasPrefix("/"), fm.fileExists(atPath: path) else {
+            throw RenameError(errorDescription: "RawRush can’t find this photo any more. Open it again, then duplicate it.")
+        }
+        let photo = URL(fileURLWithPath: path)
+        guard LikedPhotos.name(of: photo) == file else {
+            throw RenameError(errorDescription: "The photo there has changed. Open it again, then duplicate it.")
+        }
+        // A copy of "x copy" is "x copy 2".
+        let stem = photo.deletingPathExtension().lastPathComponent
+            .replacingOccurrences(of: " copy( [0-9]+)?$", with: "", options: .regularExpression)
+        var number = 1, copy: URL
+        repeat {
+            let name = stem + (number == 1 ? " copy" : " copy \(number)")
+            copy = photo.deletingLastPathComponent()
+                .appendingPathComponent(photo.pathExtension.isEmpty ? name : "\(name).\(photo.pathExtension)")
+            number += 1
+        } while fm.fileExists(atPath: copy.path)
+        try fm.copyItem(at: photo, to: copy)
+        do {
+            guard let newFile = LikedPhotos.name(of: copy) else { throw CocoaError(.fileNoSuchFile) }
+            let source = try SavedFiles.url(named: file, in: Self.folder), target = try SavedFiles.url(named: newFile, in: Self.folder)
+            // Edits left from an earlier photo of that name and size go to the Trash.
+            if fm.fileExists(atPath: target.path) { try fm.trashItem(at: target, resultingItemURL: nil) }
+            if fm.fileExists(atPath: source.path) {
+                guard var record = try JSONSerialization.jsonObject(with: Data(contentsOf: source)) as? [String: Any] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                record["fileName"] = copy.lastPathComponent
+                record["path"] = copy.path
+                try JSONSerialization.data(withJSONObject: record, options: [.prettyPrinted, .withoutEscapingSlashes])
+                    .write(to: target, options: .atomic)
+            }
+        } catch {
+            try? fm.removeItem(at: copy) // no copy without its edits
+            throw error
+        }
+        removed.restore(copy)
+        DispatchQueue.main.async { self.onDuplicate?(photo, copy) }
+        return copy.lastPathComponent
+    }
+
     /// A photo's save or like under its new name. If it was recorded for a copy
     /// of the photo somewhere else, that one keeps it too.
     private func moveRecord(in folder: URL, from file: String, to newFile: String, name: String, old: String, new: String) throws {
@@ -355,6 +413,8 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             return found
         case "rename":
             return try rename(body)
+        case "duplicate":
+            return try duplicate(body)
         case "recent":
             // The most recently opened or edited, newest first.
             return SavedFiles.newest((body["limit"] as? NSNumber)?.intValue ?? 10, in: Self.folder)
@@ -450,6 +510,10 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         self.saves = saves
         saves.onDeleteAsk = { [weak self] photo, answer in self?.askDelete(photo, answer) ?? answer("cancel") }
         saves.onDeleted = { [weak self] photo in self?.showNext(after: photo) }
+        saves.onDuplicate = { [weak self] photo, copy in
+            self?.browser.duplicated(photo, as: copy)
+            self?.load(copy, browse: false)
+        }
         saves.onRename = { [weak self] old, new in
             self?.browser.renamed(old, to: new)
             handler.renamed(old, to: new)

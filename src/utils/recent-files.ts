@@ -32,6 +32,7 @@ type SavesMessage =
   | { op: 'recent'; limit: number }
   | { op: 'open'; path: string; list?: string[] }
   | { op: 'rename'; file: string; path?: string; to: string }
+  | { op: 'duplicate'; file: string; path?: string }
 
 const nativeSaves = () => window.webkit?.messageHandlers?.rawRushSaves
 
@@ -215,6 +216,11 @@ export const canRename = (): boolean => !!nativeSaves() && !!window.__rawRushApp
 export async function renamePhotoFile(photo: Pick<RecentFile, 'fileName' | 'fileSize' | 'path'>, to: string): Promise<string> {
   const reply = await callSaves({ op: 'rename', file: saveName(photo.fileName, photo.fileSize), path: photo.path, to })
   return (reply as { fileName: string }).fileName
+}
+
+/** Copies a photo's file next to it, with its saved edits; the app then opens the copy (Mac, as renaming). */
+export async function duplicatePhotoFile(photo: Pick<RecentFile, 'fileName' | 'fileSize' | 'path'>): Promise<void> {
+  await callSaves({ op: 'duplicate', file: saveName(photo.fileName, photo.fileSize), path: photo.path })
 }
 
 export async function getFileFromHandle(handle: FileSystemFileHandle): Promise<File | null> {

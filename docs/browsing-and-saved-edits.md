@@ -205,6 +205,14 @@ photo in another folder that shared its edits (same name and size) no longer doe
 Not on the iPhone: its photos are copies, and picking one again from Photos under
 its old name wouldn't find its edits.
 
+### Duplicating a photo (Mac)
+
+Duplicate in the right-click menu (`duplicatePhoto`) saves the open photo's edits,
+then `op: 'duplicate' {file, path}` copies the file next to it as "x copy.jpg"
+(then "x copy 2.jpg"), never over another file, and its save under the copy's name.
+The like isn't copied. The copy opens, right after its original in the arrow keys'
+order.
+
 ### Moving edits saved by older builds
 
 Builds before this change kept edits in IndexedDB by name only. On the first
