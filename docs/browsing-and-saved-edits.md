@@ -160,6 +160,24 @@ likedAt, path}`, named like the photo's save, in Documents › RawRush likes
 each step; `FolderBrowser` then skips files without a like. It isn't kept after a
 relaunch. Sharing them all: [export.md](export.md).
 
+### Deleting a photo
+
+The trash button and D (Mac only, `src/utils/delete-photo.ts`) send
+`photoDeleteAsk`; the app shows a sheet and answers `remove`, `trash` or
+`cancel` (test hook: `--delete-answer`). The page then finishes any save under
+way and lets go of the photo's name, so autosave can't write its edits again,
+and sends `photoDelete`:
+
+- **Remove from RawRush** keeps the file and lists it (path and size) in
+  Application Support › RawRush › removed.json (`RemovedPhotos`; with
+  `--saves-dir`, its Removed folder). The arrow keys skip listed photos.
+  Opening one from Finder, Open or Recent takes it off the list.
+- **Move to Trash** moves the file to the Trash.
+
+Both move its save file to the Trash and take its like back. `showNext` then
+loads the folder's next photo, or the previous one after the last; with none
+left, `__rawEditorClosePhoto` empties the page.
+
 ### Moving edits saved by older builds
 
 Builds before this change kept edits in IndexedDB by name only. On the first

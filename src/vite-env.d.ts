@@ -20,6 +20,8 @@ interface Window {
 // serves at `url` (from Finder, or the next/previous photo with `browse`).
 interface Window {
   __rawEditorOpenURL?: (url: string, name: string, browse: boolean, viewer?: boolean) => Promise<void>
+  // The photo just deleted was its folder's last one (delete-photo.ts).
+  __rawEditorClosePhoto?: () => void
 }
 
 // Only inside the native macOS wrapper: arrow keys ask it for the previous

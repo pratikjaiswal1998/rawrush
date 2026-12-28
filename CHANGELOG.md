@@ -13,6 +13,9 @@ Notable changes to RawRush. The format follows
   from every folder.
 - Share can send all liked photos at once, each with its own edits.
 - Mac: the arrow keys can show only a folder's liked photos.
+- Mac: delete the open photo with the trash button or the D key, in the viewer
+  and the editor. RawRush asks whether to remove it from RawRush only (the file
+  stays in Finder) or move it to the Trash, then shows the next photo.
 
 ## [2.1.0] - 2026-12-25
 

@@ -36,6 +36,17 @@ final class FolderBrowser {
         }
     }
 
+    /// `photo` was deleted: the next file, or the previous one if it was the
+    /// last. Doesn't call back if the arrow keys have already moved on.
+    func leave(_ photo: URL, where wanted: @escaping (URL) -> Bool, completion: @escaping (Outcome) -> Void) {
+        queue.async {
+            guard self.current?.path == photo.path else { return }
+            var outcome = self.resolve(1, wanted)
+            if case .end = outcome { outcome = self.resolve(-1, wanted) }
+            DispatchQueue.main.async { completion(outcome) }
+        }
+    }
+
     private func resolve(_ step: Int, _ wanted: ((URL) -> Bool)?) -> Outcome {
         guard let current else { return .end }
         let folder = current.deletingLastPathComponent()
@@ -60,6 +71,42 @@ final class FolderBrowser {
         let url = folder.appendingPathComponent(target)
         self.current = url
         return .file(url)
+    }
+}
+
+// MARK: - Photos removed from RawRush
+
+/// Photos removed from RawRush whose files stay in their folder: the arrow keys
+/// skip them. Opening one again (from Finder, Open…) brings it back.
+final class RemovedPhotos {
+    private let file: URL
+    private let lock = NSLock()
+    private var keys: Set<String>
+
+    init(file: URL) {
+        self.file = file
+        keys = (try? JSONDecoder().decode(Set<String>.self, from: Data(contentsOf: file))) ?? []
+    }
+
+    /// Where it is and its size, so another photo saved there later still shows.
+    private static func key(_ url: URL) -> String {
+        "\(url.deletingLastPathComponent().path)/\(LikedPhotos.name(of: url) ?? url.lastPathComponent)"
+    }
+
+    func contains(_ url: URL) -> Bool { lock.withLock { !keys.isEmpty && keys.contains(Self.key(url)) } }
+
+    func add(_ url: URL) throws { try change { $0.insert(Self.key(url)) } }
+
+    func restore(_ url: URL) { if contains(url) { try? change { $0.remove(Self.key(url)) } } }
+
+    private func change(_ body: (inout Set<String>) -> Void) throws {
+        try lock.withLock {
+            var new = keys
+            body(&new)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(new).write(to: file, options: .atomic)
+            keys = new
+        }
     }
 }
 
@@ -95,6 +142,15 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RawRush likes", isDirectory: true)
     }()
+    /// Photos removed from RawRush only (with `--saves-dir`, in its Removed folder).
+    let removed = RemovedPhotos(file: CommandLine.arguments.contains("--saves-dir")
+        ? folder.appendingPathComponent("Removed/removed.json")
+        : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RawRush/removed.json"))
+    /// D or the trash button: asks what to do with the photo ("remove", "trash" or "cancel").
+    var onDeleteAsk: ((URL, @escaping (String) -> Void) -> Void)?
+    /// The photo is gone from RawRush: show another.
+    var onDeleted: ((URL) -> Void)?
     let likes: LikedPhotos
     private let queue = DispatchQueue(label: "RawRush.EditSaves")
     private let onWriteError: (Error) -> Void
@@ -134,6 +190,18 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         guard let body = message.body as? [String: Any], let op = body["op"] as? String else {
             replyHandler(nil, "Bad message"); return
         }
+        if op == "photoDeleteAsk" {
+            queue.async {
+                let photo = (body["file"] as? String).flatMap { self.photoPaths[$0] }.map { URL(fileURLWithPath: $0) }
+                DispatchQueue.main.async {
+                    guard let photo, let ask = self.onDeleteAsk else {
+                        replyHandler(nil, "RawRush doesn’t know where its file is. Open it from Finder or with Open, then try again."); return
+                    }
+                    ask(photo) { replyHandler($0, nil) }
+                }
+            }
+            return
+        }
         queue.async {
             do {
                 let reply = try self.handle(op, body)
@@ -169,6 +237,19 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             let url = try SavedFiles.url(named: body["file"], in: Self.folder)
             guard fm.fileExists(atPath: url.path) else { return false }
             if op == "trash" { try fm.trashItem(at: url, resultingItemURL: nil) } else { try fm.removeItem(at: url) }
+            return true
+        case "photoDelete":
+            guard let name = body["file"] as? String, let path = photoPaths[name], let how = body["how"] as? String,
+                  how == "trash" || how == "remove" else { throw CocoaError(.fileNoSuchFile) }
+            let photo = URL(fileURLWithPath: path)
+            if how == "trash" { try fm.trashItem(at: photo, resultingItemURL: nil) } else { try removed.add(photo) }
+            // The photo is gone: its edits (to the Trash) and like go too, but
+            // one that won't go mustn't look as if the photo is still there.
+            let save = try SavedFiles.url(named: name, in: Self.folder)
+            if fm.fileExists(atPath: save.path) { try? fm.trashItem(at: save, resultingItemURL: nil) }
+            _ = try? likes.handle("likeRemove", ["file": name], paths: photoPaths)
+            photoPaths[name] = nil
+            DispatchQueue.main.async { self.onDeleted?(photo) }
             return true
         case "open":
             // Recent: open the photo where its save says it is, as if from Finder.
@@ -266,6 +347,8 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
                               onOpen: { [weak self] url, found in self?.reopen(url, found: found) },
                               lend: { handler.lend($0) })
         self.saves = saves
+        saves.onDeleteAsk = { [weak self] photo, answer in self?.askDelete(photo, answer) ?? answer("cancel") }
+        saves.onDeleted = { [weak self] photo in self?.showNext(after: photo) }
         webView.configuration.userContentController.addScriptMessageHandler(saves, contentWorld: .page, name: "rawRushSaves")
         // What the page can ask of the app (src/raw/native-decode.ts), and how
         // far above SDR white the window's screen can show (src/state/hdr-store.ts).
@@ -317,6 +400,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     // from Finder or the Dock); otherwise the page keeps its mode.
     func open(_ url: URL, viewer: Bool = false) {
         browser.setCurrent(url)
+        saves?.removed.restore(url)
         load(url, browse: false, viewer: viewer)
     }
 
@@ -324,13 +408,57 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     // the previous/next liked one there.
     private var likedOnly = false
     func browse(_ step: Int) {
-        let likes = likedOnly ? saves?.likes : nil
-        browser.step(step, where: likes.map { likes in { LikedPhotos.name(of: $0).map(likes.contains) ?? false } }) { [weak self] outcome in
+        browser.step(step, where: shown) { [weak self] outcome in
             guard let self else { return }
             switch outcome {
             case .file(let url): self.load(url, browse: true)
             case .end: break // past either end: nothing happens, as in Photos or Lightroom
             case .unreadable(let folder, let error): self.reportUnreadable(folder, error)
+            }
+        }
+    }
+
+    /// Which of a folder's photos the arrow keys show: not those removed from
+    /// RawRush and, with "Liked only", just the liked ones.
+    private var shown: (URL) -> Bool {
+        let removed = saves?.removed, likes = likedOnly ? saves?.likes : nil
+        return { url in
+            if removed?.contains(url) == true { return false }
+            guard let likes else { return true }
+            return LikedPhotos.name(of: url).map(likes.contains) ?? false
+        }
+    }
+
+    // D or the trash button: only take the photo out of RawRush, or move its
+    // file to the Trash too? Return picks the one that keeps the file.
+    private func askDelete(_ photo: URL, _ answer: @escaping (String) -> Void) {
+        let args = CommandLine.arguments // test hook: `--delete-answer <remove|trash|cancel>`
+        if let i = args.firstIndex(of: "--delete-answer"), i + 1 < args.count { answer(args[i + 1]); return }
+        guard let window, window.attachedSheet == nil else { answer("cancel"); return }
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(photo.lastPathComponent)”?"
+        alert.informativeText = "Remove from RawRush: the photo stays in Finder, but RawRush no longer shows it. Open it from Finder to bring it back.\n\nMove to Trash: the photo leaves its folder in Finder too. You can put it back until you empty the Trash.\n\nEither way, its RawRush edits go to the Trash."
+        alert.addButton(withTitle: "Remove from RawRush")
+        let trash = alert.addButton(withTitle: "Move to Trash")
+        trash.hasDestructiveAction = true
+        trash.keyEquivalent = "\u{8}"
+        trash.keyEquivalentModifierMask = .command
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { response in
+            answer(response == .alertFirstButtonReturn ? "remove" : response == .alertSecondButtonReturn ? "trash" : "cancel")
+        }
+    }
+
+    /// The next photo in the folder, else the one before, else none.
+    private func showNext(after photo: URL) {
+        browser.leave(photo, where: shown) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .file(let url): self.load(url, browse: true)
+            case .end: self.webView.evaluateJavaScript("window.__rawEditorClosePhoto && window.__rawEditorClosePhoto()", completionHandler: nil)
+            case .unreadable(let folder, let error):
+                self.webView.evaluateJavaScript("window.__rawEditorClosePhoto && window.__rawEditorClosePhoto()", completionHandler: nil)
+                self.reportUnreadable(folder, error)
             }
         }
     }
@@ -393,6 +521,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     /// folder, and its save file records where it is (for Recent).
     private func picked(_ url: URL) {
         browser.setCurrent(url)
+        saves?.removed.restore(url)
         saves?.notePhoto(url)
     }
 

@@ -5,12 +5,14 @@ import { getRecentFile, saveRecentFile } from '../utils/recent-files'
 import { markEditBaseline, persistCurrentEdits } from '../utils/recent-edits'
 import { RecentDropdown } from './RecentDropdown'
 import { LikeButton, LikedOnlyPill, ShareButton } from './Likes'
+import { DeleteButton } from './DeleteButton'
 import { HistoryButtons, PhotoButtons } from './EditTools'
 import { decodePhoto, exifOrientationToRotation, photoShown, redecodeForHdr } from '../raw/decode-photo'
 import { hasNativeDecoder, rememberAppFile } from '../raw/native-decode'
 import { useHdrStore, wantHdr } from '../state/hdr-store'
 import { canShare } from '../utils/share'
 import { useModeStore } from '../state/mode-store'
+import { closeDeletedPhoto } from '../utils/delete-photo'
 import { photoAcceptString, photoPickerTypes } from '../utils/photo-formats'
 import { canPickNatively, pickNatively } from '../utils/native-pick'
 
@@ -175,7 +177,11 @@ export function Toolbar() {
         alert(`Failed to load image: ${e instanceof Error ? e.message : e}`)
       })
     }
-    return () => { delete window.__rawEditorOpenURL }
+    window.__rawEditorClosePhoto = closeDeletedPhoto
+    return () => {
+      delete window.__rawEditorOpenURL
+      delete window.__rawEditorClosePhoto
+    }
   }, [])
 
   return (
@@ -241,6 +247,7 @@ export function Toolbar() {
           </button>
         </div>
         {/* The system's share menu, like Share in Photos or Preview (the apps only). */}
+        <DeleteButton />
         <LikeButton />
         {canShare() && <ShareButton />}
       </div>

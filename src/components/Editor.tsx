@@ -14,6 +14,7 @@ import { ExportDialog } from './ExportDialog'
 import { SidebarSection } from './SidebarSection'
 import { HistoryButtons, PhotoButtons } from './EditTools'
 import { persistCurrentEdits } from '../utils/recent-edits'
+import { canDelete, deletePhoto } from '../utils/delete-photo'
 import { copyCurrentSettings, pasteSettings } from '../utils/presets'
 import type { AdjustmentTab } from '../state/types'
 
@@ -185,6 +186,19 @@ export function Editor() {
       const t = e.target
       if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'checkbox')) return
       if (!useShareProgress.getState().progress) toggleLike()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // D deletes the open photo, also in the photo viewer (the Mac app asks first).
+  useEffect(() => {
+    if (!canDelete()) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'd' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+      const t = e.target
+      if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'checkbox')) return
+      void deletePhoto()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
