@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useEditorStore } from '../state/editor-store'
 import { canLike, isLiked, likeKey, setLiked, toggleLike, useLikesStore, type LikedPhoto } from '../state/likes-store'
+import { sorted, useSortStore } from '../state/sort-store'
 import { openSavedPhoto } from '../utils/recent-files'
+import { SortSelect } from './SortSelect'
 import { cancelSharing, shareLiked, sharePhoto, useShareProgress } from '../utils/share'
 
 // Liking photos: the heart button, the list of liked photos (in Recent's
@@ -63,7 +65,8 @@ export function LikedList({ onClose }: { onClose: () => void }) {
   const setOnlyLiked = useLikesStore((s) => s.setOnlyLiked)
   // Photos whose like is taken back stay in the list until it closes, to like them again.
   const [seen, setSeen] = useState<LikedPhoto[]>([])
-  const listed = [...photos, ...seen.filter((p) => !isLiked(photos, p))].sort((a, b) => b.likedAt - a.likedAt)
+  const order = useSortStore((s) => s.liked)
+  const listed = sorted([...photos, ...seen.filter((p) => !isLiked(photos, p))], order, (p) => p.likedAt)
 
   const toggle = (photo: LikedPhoto) => {
     const liked = isLiked(photos, photo)
@@ -73,6 +76,7 @@ export function LikedList({ onClose }: { onClose: () => void }) {
 
   return (
     <>
+      {listed.length > 0 && <SortSelect list="liked" />}
       {listed.length === 0 ? (
         <div className="recent-dd-empty">Tap the heart on a photo to collect it here</div>
       ) : (

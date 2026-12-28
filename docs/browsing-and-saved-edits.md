@@ -160,6 +160,12 @@ likedAt, path}`, named like the photo's save, in Documents › RawRush likes
 each step; `FolderBrowser` then skips files without a like. It isn't kept after a
 relaunch. Sharing them all: [export.md](export.md).
 
+### Sorting Recent and Liked
+
+`src/state/sort-store.ts` keeps each list's order (time or name, either way) in
+localStorage (`rawrush-list-sort`). Time is `openedAt` in Recent and `likedAt` in
+Liked. Recent still holds the 10 latest photos; the order only arranges those.
+
 ### Deleting a photo
 
 The trash button and D (Mac only, `src/utils/delete-photo.ts`) send

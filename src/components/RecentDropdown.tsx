@@ -17,7 +17,9 @@ import { markEditBaseline } from '../utils/recent-edits'
 import { decodePhoto, photoShown } from '../raw/decode-photo'
 import { createPortal } from 'react-dom'
 import { canLike, loadLikes, useLikesStore } from '../state/likes-store'
+import { sorted, useSortStore } from '../state/sort-store'
 import { LikedList } from './Likes'
+import { SortSelect } from './SortSelect'
 import { SettingsMenu, type SettingsMenuState } from './SettingsMenu'
 
 function relativeTime(ts: number): string {
@@ -33,6 +35,7 @@ function relativeTime(ts: number): string {
 
 export function RecentDropdown() {
   const [tab, setTab] = useState<'recent' | 'liked'>('recent')
+  const order = useSortStore((s) => s.recent)
   const likedCount = useLikesStore((s) => s.photos.length)
   const restoreImage = useEditorStore((s) => s.restoreImage)
   const setLoading = useEditorStore((s) => s.setLoading)
@@ -141,7 +144,9 @@ export function RecentDropdown() {
           {tab === 'liked' ? <LikedList onClose={() => setOpen(false)} /> : files.length === 0 ? (
             <div className="recent-dd-empty">No recent files</div>
           ) : (
-            files.map(({ removed, ...f }) => removed ? (
+            <>
+            <SortSelect list="recent" />
+            {sorted(files, order, (f) => f.openedAt).map(({ removed, ...f }) => removed ? (
               <div key={`${f.fileName} [${f.fileSize}]`} className="recent-dd-item recent-dd-item--removed">
                 <div className="recent-dd-load">
                   <span className="recent-dd-name">{f.fileName}</span>
@@ -180,7 +185,8 @@ export function RecentDropdown() {
                   ×
                 </button>
               </div>
-            ))
+            ))}
+            </>
           )}
         </div>
       )}
