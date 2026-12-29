@@ -9,7 +9,7 @@ All of them end up in `loadFile` (`Toolbar.tsx`):
 | Open button | `showOpenFilePicker` if present, else a hidden `<input type=file>` (`triggerFileInput`). In the Mac app, WKWebView answers with an `NSOpenPanel` (`runOpenPanelWith`) |
 | Finder (double-click, "Open With"), Dock drop, launch args | Swift `open(url, viewer: true)` → `__rawEditorOpenURL(…, viewer=true)`: the page switches to the photo viewer first |
 | File ▸ Open… (⌘O) | Swift `open(url)` → `__rawEditorOpenURL`, mode unchanged |
-| Arrow keys | Web posts ±1 → Swift `browse` → `__rawEditorOpenURL(…, browse=true)` |
+| Arrow keys | Web posts `{step: ±1, likedOnly}` → Swift `browse` → `__rawEditorOpenURL(…, browse=true)` |
 | Recent list | Mac app, save with a `path`: `openSavedPhoto` → Swift `open {path}` → `open(url)`, as from Finder; if the photo isn't there, an `NSOpenPanel` asks where it is now. Otherwise `RecentTab` / `RecentDropdown` ask for the file again, re-decode it, call `restoreImage` with the saved entry, then `markEditBaseline()` |
 
 Loads go through `enqueueLoad`: one at a time, and only the **newest** waiting
@@ -146,6 +146,72 @@ in both modes, so they stay in place when you switch.
   only another change saves it again.
 - Separately, `sessionStorage` (`raw-editor-session`) keeps the current edit
   across a page reload.
+
+### Liked photos
+
+`src/state/likes-store.ts` holds the liked photos (heart button or L, in
+`Likes.tsx`; the apps only). Each is a small JSON file, `{fileName, fileSize,
+likedAt, path}`, named like the photo's save, in Documents › RawRush likes
+(`LikedPhotos` in `apple/Shared`, ops `likeList`, `likePut`, `likeRemove`,
+`likeFile` of `rawRushSaves`; with `--saves-dir`, its Likes folder). The app adds
+`path`, and corrects it when a liked photo that had moved is opened again.
+
+"Arrow keys show only liked photos" (Recent › Liked, Mac) sends `likedOnly` with
+each step; `FolderBrowser` then skips files without a like. It isn't kept after a
+relaunch. Sharing them all: [export.md](export.md).
+
+### Sorting Recent and Liked
+
+`src/state/sort-store.ts` keeps each list's order (time or name, either way) in
+localStorage (`rawrush-list-sort`). Time is `openedAt` in Recent and `likedAt` in
+Liked. Recent still holds the 10 latest photos; the order only arranges those.
+Names compare without the file type.
+
+Sorted by name, a list also sets the arrow keys' order on the Mac: opening a photo
+from it (or choosing the order while its photo is open) sends the list's paths, and
+`FolderBrowser` goes through those, across folders, skipping files that are gone.
+"Liked only" does the same with the liked photos. Sorted by time, or with the photo
+opened any other way, the arrow keys stay in its folder.
+
+### Deleting a photo
+
+The trash button and D (Mac only, `src/utils/delete-photo.ts`) send
+`photoDeleteAsk`; the app shows a sheet and answers `remove`, `trash` or
+`cancel` (test hook: `--delete-answer`). The page then finishes any save under
+way and lets go of the photo's name, so autosave can't write its edits again,
+and sends `photoDelete`:
+
+- **Remove from RawRush** keeps the file and lists it (path and size) in
+  Application Support › RawRush › removed.json (`RemovedPhotos`; with
+  `--saves-dir`, its Removed folder). The arrow keys skip listed photos.
+  Opening one from Finder, Open or Recent takes it off the list.
+- **Move to Trash** moves the file to the Trash.
+
+Both move its save file to the Trash and take its like back. `showNext` then
+loads the folder's next photo, or the previous one after the last; with none
+left, `__rawEditorClosePhoto` empties the page.
+
+### Renaming a photo (Mac)
+
+A click on the name in the toolbar, Rename… in the right-click menu or the pencil
+in Recent opens `RenameDialog`. `renamePhoto` (`recent-edits.ts`) saves the open
+photo's edits, then `op: 'rename' {file, path, to}` renames the file where it is
+(`EditSaves.rename`): the extension stays, no other file is ever replaced
+(`RENAME_EXCL`), and the photo must still be the size its save says. Its save and
+like move to the new name, and the arrow keys and the page's file tokens follow.
+Saves and renames take turns, so none lands under the old name. A copy of the
+photo in another folder that shared its edits (same name and size) no longer does.
+
+Not on the iPhone: its photos are copies, and picking one again from Photos under
+its old name wouldn't find its edits.
+
+### Duplicating a photo (Mac)
+
+Duplicate in the right-click menu (`duplicatePhoto`) saves the open photo's edits,
+then `op: 'duplicate' {file, path}` copies the file next to it as "x copy.jpg"
+(then "x copy 2.jpg"), never over another file, and its save under the copy's name.
+The like isn't copied. The copy opens, right after its original in the arrow keys'
+order.
 
 ### Moving edits saved by older builds
 

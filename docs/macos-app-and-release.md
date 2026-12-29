@@ -57,7 +57,7 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
 
 | Direction | Name | Purpose |
 | --- | --- | --- |
-| web → Swift | `webkit.messageHandlers.rawEditorBrowse.postMessage(±1)` | Arrow keys step through the folder. Registered through `ScriptMessageRelay`, which avoids a retain cycle |
+| web → Swift | `webkit.messageHandlers.rawEditorBrowse.postMessage({step: ±1, likedOnly})` | Arrow keys step through the folder. Registered through `ScriptMessageRelay`, which avoids a retain cycle |
 | Swift → web | `window.__rawEditorOpenURL(src, name, browse, viewer)` | Open a served file; `viewer` (from Finder or the Dock) switches to the photo viewer. Swift polls up to 5 s for it to exist |
 | Swift → web | `window.__rawEditorZoom('in'\|'out'\|'fit')` | View menu zoom |
 | Swift → web | `window.__rawRushApp = {decode, hdrExport, share, startInViewer}` | Set before the page loads: the app decodes photos; it can write HDR JPEGs (macOS 15+); it has the share menu; it was launched to open photos from Finder, so start in the photo viewer |

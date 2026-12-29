@@ -12,6 +12,8 @@ interface EditorActions {
   restoreImage: (data: ImagePixels, width: number, height: number, recent: RecentFile) => void
   // Same photo, new pixels (its HDR or SDR version): edits, history and view stay.
   swapImage: (data: ImagePixels, width: number, height: number) => void
+  /** Back to no photo open. */
+  closeImage: () => void
 
   // Adjustments
   setAdjustment: <K extends keyof GlobalAdjustments>(key: K, value: GlobalAdjustments[K]) => void
@@ -156,6 +158,15 @@ export const useEditorStore = create<EditorStore>()(
       zoom: 1,
       panX: 0,
       panY: 0,
+    })
+  },
+
+  closeImage: () => {
+    startUndoStep()
+    set({
+      originalImage: null, imageWidth: 0, imageHeight: 0, fileName: null, fileSize: null,
+      adjustments: { ...DEFAULT_ADJUSTMENTS }, masks: [], activeMaskId: null, rotation: 0,
+      past: [], future: [], zoom: 1, panX: 0, panY: 0,
     })
   },
 

@@ -14,6 +14,7 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
     private(set) var photo: URL?
     private var pageLost = Date.distantPast
     private var loadPageOnReturn = false
+    private var sleepAgain: DispatchWorkItem?
     static let exportsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
     /// Where each export is being written, by download.
     private var downloadFiles: [ObjectIdentifier: URL] = [:]
@@ -29,13 +30,14 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         let content = config.userContentController
         content.add(ScriptMessageRelay { [weak self] _ in self?.showPicker() }, name: "rawRushPick")
         // Saved edits (Documents › RawRush saves); Recent opens the photo's copy.
+        let handler = schemeHandler!
         let saves = EditSaves(onOpen: { [weak self] url in
             guard let self else { return }
             if let url { self.open(url); return }
             self.showMessage("RawRush no longer has its copy of this photo. Pick it again in Photos or Files and its edits come back.") { [weak self] in
                 self?.showPicker()
             }
-        })
+        }, lend: { handler.lend($0) })
         self.saves = saves
         content.addScriptMessageHandler(saves, contentWorld: .page, name: "rawRushSaves")
         // What the page can ask of the app (src/raw/native-decode.ts,
@@ -75,7 +77,8 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         ])
         view = container
 
-        schemeHandler.onShare = { [weak self] file, rect in self?.share([file], from: rect) }
+        schemeHandler.onShare = { [weak self] files, rect in self?.share(files, from: rect) }
+        schemeHandler.onShareProgress = { [weak self] in self?.stayAwake() }
         for name in [UIScene.willEnterForegroundNotification, UIScene.didActivateNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(returned), name: name, object: nil)
         }
@@ -141,6 +144,16 @@ final class EditorViewController: UIViewController, WKUIDelegate, WKNavigationDe
         sheet.popoverPresentationController?.sourceView = webView
         sheet.popoverPresentationController?.sourceRect = rect.isEmpty ? CGRect(x: webView.bounds.midX, y: 40, width: 1, height: 1) : rect
         present(sheet, animated: true)
+    }
+
+    /// Preparing many photos takes longer than the phone waits before it locks,
+    /// which would pause it: no lock until a minute after the last photo.
+    private func stayAwake() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        sleepAgain?.cancel()
+        let work = DispatchWorkItem { UIApplication.shared.isIdleTimerDisabled = false }
+        sleepAgain = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: work)
     }
 
     private func showMessage(_ message: String, done: (() -> Void)? = nil) {

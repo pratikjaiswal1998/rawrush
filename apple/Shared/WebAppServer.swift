@@ -19,9 +19,13 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     private let lock = NSLock()
     private var externalFiles: [String: URL] = [:]
     private var externalOrder: [String] = []
-    /// Shows the macOS share menu for a saved photo at a rect in the page
-    /// (CSS pixels). Set by the window controller; main thread.
-    var onShare: ((URL, CGRect) -> Void)?
+    /// Shows the share menu for saved photos at a rect in the page (CSS
+    /// pixels). Set by the window controller; main thread.
+    var onShare: (([URL], CGRect) -> Void)?
+    /// A photo to share together with others is ready; more follow. Main thread.
+    var onShareProgress: (() -> Void)?
+    /// The one photo lent to the page (see `lend`).
+    private var lent: (token: String, url: URL)?
 
     init(root: URL) { self.root = root }
 
@@ -38,11 +42,26 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         return token
     }
 
+    /// A photo was renamed: its tokens serve it under its new name.
+    func renamed(_ old: URL, to new: URL) {
+        lock.lock(); defer { lock.unlock() }
+        for (token, url) in externalFiles where url.standardizedFileURL == old.standardizedFileURL { externalFiles[token] = new }
+    }
+
+    /// Serves a photo that isn't being opened, only until the next one is lent:
+    /// sharing many photos mustn't push out the open one's token.
+    func lend(_ url: URL) -> String {
+        let token = UUID().uuidString
+        lock.lock(); defer { lock.unlock() }
+        lent = (token, url)
+        return "/__external/\(token)"
+    }
+
     /// A file registered above. Kept after the page fetches it, so the app
     /// can decode it from disk again (the HDR switch): /__decode?src=<token>.
     private func externalFile(_ token: String) -> URL? {
         lock.lock(); defer { lock.unlock() }
-        return externalFiles[token]
+        return externalFiles[token] ?? (lent?.token == token ? lent?.url : nil)
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -181,7 +200,9 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 
     /// POST /__share?name=&x=&y=&w=&h= with a JPEG (the photo with its edits):
     /// saves it as a temporary file and shows the macOS share menu at that
-    /// rect, the page's Share button.
+    /// rect, the page's Share button. For several photos: each comes with
+    /// &batch=<number> and is only saved; &batch=<number>&show=1, without a
+    /// photo, then shows the menu for all of them.
     private func serveShare(_ task: WKURLSchemeTask, url: URL) {
         let id = ObjectIdentifier(task)
         running.insert(id)
@@ -191,15 +212,20 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         func number(_ key: String) -> Double { Double(query[key] ?? "") ?? 0 }
         let rect = CGRect(x: number("x"), y: number("y"), width: number("w"), height: number("h"))
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { () throws -> URL in
+            let batch = query["batch"].flatMap { Int($0) }
+            // The photos to show the menu for; none yet while a batch comes in.
+            let result = Result { () throws -> [URL] in
+                if let batch, query["show"] == "1" { return try ShareFiles.batch(batch) }
                 let body = request.httpBody ?? request.httpBodyStream.map(Self.readAll) ?? Data()
-                return try ShareFiles.save(body, named: query["name"] ?? "")
+                let file = try ShareFiles.save(body, named: query["name"] ?? "", batch: batch)
+                return batch == nil ? [file] : []
             }
             DispatchQueue.main.async {
                 guard self.running.remove(id) != nil else { return }
                 var status = 200, text = "ok"
                 switch result {
-                case .success(let file): self.onShare?(file, rect)
+                case .success(let files) where files.isEmpty: self.onShareProgress?()
+                case .success(let files): self.onShare?(files, rect)
                 case .failure(let error): (status, text) = (422, error.localizedDescription)
                 }
                 let data = Data(text.utf8)

@@ -3,7 +3,9 @@ import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
 import { photoAcceptString } from '../utils/photo-formats'
 import { canPickNatively, pickNatively } from '../utils/native-pick'
+import { askRename } from '../state/rename-store'
 import {
+  canRename,
   getRecentFiles,
   saveRecentFile,
   deleteRecentFile,
@@ -14,6 +16,10 @@ import {
 import { markEditBaseline } from '../utils/recent-edits'
 import { decodePhoto, photoShown } from '../raw/decode-photo'
 import { createPortal } from 'react-dom'
+import { canLike, loadLikes, useLikesStore } from '../state/likes-store'
+import { arrowKeyList, sorted, useSortStore } from '../state/sort-store'
+import { LikedList } from './Likes'
+import { SortSelect } from './SortSelect'
 import { SettingsMenu, type SettingsMenuState } from './SettingsMenu'
 
 function relativeTime(ts: number): string {
@@ -28,6 +34,9 @@ function relativeTime(ts: number): string {
 }
 
 export function RecentDropdown() {
+  const [tab, setTab] = useState<'recent' | 'liked'>('recent')
+  const order = useSortStore((s) => s.recent)
+  const likedCount = useLikesStore((s) => s.photos.length)
   const restoreImage = useEditorStore((s) => s.restoreImage)
   const setLoading = useEditorStore((s) => s.setLoading)
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
@@ -46,14 +55,16 @@ export function RecentDropdown() {
   }, [])
 
   useEffect(() => {
-    if (open) void refresh()
+    if (!open) return
+    void refresh()
+    if (canLike()) void loadLikes().catch(() => {})
   }, [open, refresh])
 
   useEffect(() => {
     if (!open) return
     const handler = (e: PointerEvent) => {
       const t = e.target as Element
-      if (wrapRef.current && !wrapRef.current.contains(t) && !t.closest?.('.ctx-menu')) {
+      if (wrapRef.current && !wrapRef.current.contains(t) && !t.closest?.('.ctx-menu, .rename-backdrop')) {
         setOpen(false)
       }
     }
@@ -62,7 +73,7 @@ export function RecentDropdown() {
   }, [open])
 
   const handleReload = async (recent: RecentFile) => {
-    if (openSavedPhoto(recent)) { setOpen(false); return }
+    if (openSavedPhoto(recent, arrowKeyList(files.filter((f) => !f.removed), order))) { setOpen(false); return }
     // iPhone: the photo's copy is gone (or was never kept): pick it again;
     // its saved edits come back on open.
     if (canPickNatively()) { setOpen(false); pickNatively(); return }
@@ -112,7 +123,7 @@ export function RecentDropdown() {
       <button
         className={`toolbar-btn${open ? ' toolbar-btn--active' : ''}`}
         onClick={() => setOpen((v) => !v)}
-        title="Recent files"
+        title={canLike() ? 'Recent and liked photos' : 'Recent files'}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
@@ -122,10 +133,20 @@ export function RecentDropdown() {
 
       {open && (
         <div className="recent-dd-menu">
-          {files.length === 0 ? (
+          {canLike() && (
+            <div className="toolbar-mode recent-dd-tabs" role="group" aria-label="Show">
+              <button className={`toolbar-mode-btn${tab === 'recent' ? ' toolbar-mode-btn--on' : ''}`}
+                onClick={() => setTab('recent')} aria-pressed={tab === 'recent'}>Recent</button>
+              <button className={`toolbar-mode-btn${tab === 'liked' ? ' toolbar-mode-btn--on' : ''}`}
+                onClick={() => setTab('liked')} aria-pressed={tab === 'liked'}>Liked{likedCount > 0 && ` ${likedCount}`}</button>
+            </div>
+          )}
+          {tab === 'liked' ? <LikedList onClose={() => setOpen(false)} /> : files.length === 0 ? (
             <div className="recent-dd-empty">No recent files</div>
           ) : (
-            files.map(({ removed, ...f }) => removed ? (
+            <>
+            <SortSelect list="recent" photos={files} />
+            {sorted(files, order, (f) => f.openedAt).map(({ removed, ...f }) => removed ? (
               <div key={`${f.fileName} [${f.fileSize}]`} className="recent-dd-item recent-dd-item--removed">
                 <div className="recent-dd-load">
                   <span className="recent-dd-name">{f.fileName}</span>
@@ -147,6 +168,14 @@ export function RecentDropdown() {
                   <span className="recent-dd-name" title={f.fileName}>{f.fileName}</span>
                   <span className="recent-dd-time">{relativeTime(f.openedAt)}</span>
                 </button>
+                {canRename() && f.path && (
+                  <button className="recent-dd-del recent-dd-rename" onClick={() => askRename(f, () => void refresh())}
+                    title="Rename this photo" aria-label={`Rename ${f.fileName}`}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+                      <path d="M4 20h4L19 9l-4-4L4 16z" />
+                    </svg>
+                  </button>
+                )}
                 <button
                   className="recent-dd-del"
                   onClick={() => void setRemoved(f, true)}
@@ -156,7 +185,8 @@ export function RecentDropdown() {
                   ×
                 </button>
               </div>
-            ))
+            ))}
+            </>
           )}
         </div>
       )}

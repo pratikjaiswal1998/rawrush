@@ -82,11 +82,13 @@ enum PhotoImports {
     /// At launch: keeps the copies of the 20 photos opened or edited last.
     /// Recent shows 10; the rest move up when some are removed from it. A photo
     /// another app handed over stays as long as its edits do: after AirDrop,
-    /// say, there may be no other copy on the iPhone.
+    /// say, there may be no other copy on the iPhone. So does a liked photo,
+    /// until it's unliked: Share sends all of those at once.
     static func prune() {
         let fm = FileManager.default
         let opened = EditSaves.savedCopies().compactMap { $0.split(separator: "/").first.map(String.init) }
-        let kept = Set(opened.prefix(20) + opened.filter { $0.hasPrefix(received) })
+        let liked = EditSaves.likedCopies().compactMap { $0.split(separator: "/").first.map(String.init) }
+        let kept = Set(opened.prefix(20) + opened.filter { $0.hasPrefix(received) } + liked)
         guard let dirs = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
         else { return }
         for dir in dirs where !kept.contains(dir.lastPathComponent) { try? fm.removeItem(at: dir) }

@@ -30,7 +30,9 @@ type SavesMessage =
   | { op: 'get' | 'delete' | 'trash'; file: string }
   | { op: 'put'; file: string; json: string; ifAbsent?: boolean; modified?: number }
   | { op: 'recent'; limit: number }
-  | { op: 'open'; path: string }
+  | { op: 'open'; path: string; list?: string[] }
+  | { op: 'rename'; file: string; path?: string; to: string }
+  | { op: 'duplicate'; file: string; path?: string }
 
 const nativeSaves = () => window.webkit?.messageHandlers?.rawRushSaves
 
@@ -193,14 +195,32 @@ export async function deleteRecentFile(fileName: string, fileSize?: number): Pro
  * Mac and iPhone app: opens the saved photo from where it is, with its edits.
  * If it isn't there (or, on iPhone, the save never recorded a copy), the app
  * says so and asks for the photo again. False if this isn't the app, or on
- * the Mac when the entry has no path.
+ * the Mac when the entry has no path. The Mac's arrow keys then go through
+ * `list` (paths), or through the photo's folder if it's empty.
  */
-export function openSavedPhoto(entry: RecentFile): boolean {
+export function openSavedPhoto(entry: Pick<RecentFile, 'fileName' | 'path'>, list: string[] = []): boolean {
   const ios = window.__rawRushApp?.platform === 'ios'
   if (!nativeSaves() || (!entry.path && !ios)) return false
-  callSaves({ op: 'open', path: entry.path ?? '' })
+  callSaves({ op: 'open', path: entry.path ?? '', list })
     .catch((e) => alert(`Couldn’t open ${entry.fileName}: ${e instanceof Error ? e.message : e}`))
   return true
+}
+
+/** The Mac app can rename photo files (the iPhone's are copies of those in Photos). */
+export const canRename = (): boolean => !!nativeSaves() && !!window.__rawRushApp?.rename
+
+/**
+ * Renames a photo's file, with its saved edits and like; `to` is without the
+ * extension, which stays. Answers its new file name.
+ */
+export async function renamePhotoFile(photo: Pick<RecentFile, 'fileName' | 'fileSize' | 'path'>, to: string): Promise<string> {
+  const reply = await callSaves({ op: 'rename', file: saveName(photo.fileName, photo.fileSize), path: photo.path, to })
+  return (reply as { fileName: string }).fileName
+}
+
+/** Copies a photo's file next to it, with its saved edits; the app then opens the copy (Mac, as renaming). */
+export async function duplicatePhotoFile(photo: Pick<RecentFile, 'fileName' | 'fileSize' | 'path'>): Promise<void> {
+  await callSaves({ op: 'duplicate', file: saveName(photo.fileName, photo.fileSize), path: photo.path })
 }
 
 export async function getFileFromHandle(handle: FileSystemFileHandle): Promise<File | null> {

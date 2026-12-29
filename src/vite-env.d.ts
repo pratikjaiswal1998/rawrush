@@ -20,15 +20,19 @@ interface Window {
 // serves at `url` (from Finder, or the next/previous photo with `browse`).
 interface Window {
   __rawEditorOpenURL?: (url: string, name: string, browse: boolean, viewer?: boolean) => Promise<void>
+  // The photo just deleted was its folder's last one (delete-photo.ts).
+  __rawEditorClosePhoto?: () => void
 }
 
 // Only inside the native macOS wrapper: arrow keys ask it for the previous
-// (-1) or next (1) photo in the current photo's folder, and rawRushSaves reads
-// and writes the save files in Documents › RawRush saves (recent-files.ts).
+// (-1) or next (1) photo in the current photo's folder, or liked photo there,
+// or in `list` (paths); a `list` without a step is the one to go through next.
+// and rawRushSaves reads and writes the save files in Documents › RawRush saves
+// (recent-files.ts) and the likes (likes-store.ts).
 interface Window {
   webkit?: {
     messageHandlers?: {
-      rawEditorBrowse?: { postMessage: (step: number) => void }
+      rawEditorBrowse?: { postMessage: (message: { step: number; likedOnly: boolean; list?: string[] } | { list: string[] }) => void }
       rawRushSaves?: { postMessage: (message: object) => Promise<unknown> }
     }
   }
@@ -44,8 +48,9 @@ interface Window {
 // screen can show (1 = SDR only), updated with a 'rawrush-screen' event.
 interface Window {
   // What the native app offers (macos/main.swift, ios/RawRush): pick = its own photo picker (iPhone);
+  // rename = it can rename photo files (Mac);
   // startInViewer = launched to open photos from Finder (Mac).
-  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean; video?: boolean; pick?: boolean; platform?: 'mac' | 'ios'; startInViewer?: boolean }
+  __rawRushApp?: { decode: boolean; hdrExport: boolean; share?: boolean; video?: boolean; pick?: boolean; rename?: boolean; platform?: 'mac' | 'ios'; startInViewer?: boolean }
   __rawRushScreenInfo?: { headroom: number }
   __rawRushGpuError?: string
   // Test runs (--snapshot) only: the editor state for --eval scripts (main.tsx).

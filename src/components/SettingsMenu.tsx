@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { RecentFile } from '../utils/recent-files'
+import { canRename, type RecentFile } from '../utils/recent-files'
+import { askRename } from '../state/rename-store'
+import { duplicatePhoto } from '../utils/recent-edits'
 import { useEditorStore } from '../state/editor-store'
 import {
   applyLook,
@@ -47,6 +49,7 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
   const [presets, setPresets] = useState<(Preset & { deleted?: boolean })[] | null>(null)
   const [presetsOpen, setPresetsOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const duplicating = useRef(false) // a double click makes one copy
   const onPhoto = menu.target.kind === 'photo'
   const copied = getCopiedSettings()
 
@@ -116,6 +119,18 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
     } catch (err) { fail(err) }
   }
 
+  const duplicate = async () => {
+    const { fileName, fileSize } = useEditorStore.getState()
+    const photo = menu.target.kind === 'recent' ? menu.target.entry : fileName ? { fileName, fileSize: fileSize ?? undefined } : null
+    if (!photo || duplicating.current) return
+    duplicating.current = true
+    try {
+      await duplicatePhoto(photo)
+      onChanged?.()
+      onClose()
+    } catch (e) { fail(e) } finally { duplicating.current = false }
+  }
+
   const pastedFrom = copied?.from ? `from ${copied.from}` : null
 
   return (
@@ -157,6 +172,22 @@ export function SettingsMenu({ menu, onClose, onChanged }: {
             </span>
             {onPhoto && <span className="ctx-key">{shortcut('V')}</span>}
           </button>
+          {canRename() && (
+            <button className="ctx-item" role="menuitem" onClick={() => void duplicate()}
+              title="Makes a copy of the photo, with its edits, and opens it">
+              <span>Duplicate</span>
+            </button>
+          )}
+          {canRename() && (
+            <button className="ctx-item" role="menuitem" onClick={() => {
+              const { fileName, fileSize } = useEditorStore.getState()
+              if (menu.target.kind === 'recent') askRename(menu.target.entry, onChanged)
+              else if (fileName) askRename({ fileName, fileSize: fileSize ?? undefined })
+              onClose()
+            }}>
+              <span>Rename…</span>
+            </button>
+          )}
           {onPhoto && (
             <>
               <button className="ctx-item" role="menuitem" onClick={() => { useEditorStore.getState().resetAdjustments(); onClose() }}>

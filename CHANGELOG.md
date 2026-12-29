@@ -6,6 +6,25 @@ Notable changes to RawRush. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Like photos: a heart on every photo (in the toolbar on Mac and iPad, on the
+  photo on iPhone), or the L key. Recent has a Liked list with the liked photos
+  from every folder.
+- Share can send all liked photos at once, each with its own edits.
+- Mac: the arrow keys can show only a folder's liked photos.
+- Mac: delete the open photo with the trash button or the D key, in the viewer
+  and the editor. RawRush asks whether to remove it from RawRush only (the file
+  stays in Finder) or move it to the Trash, then shows the next photo.
+- Sort the Recent and Liked lists by time or name, either way. Each list keeps
+  its own order. Names compare without the file type (01.png, 02.jpg, 04.png).
+- Mac: with a list sorted by name, the arrow keys go through that list in its
+  order, also from one folder to another.
+- Mac: Duplicate in the right-click menu copies the photo, with its edits, and
+  opens the copy. Each has its own edits from then on.
+- Mac: rename a photo's file: click its name in the toolbar, or the pencil in
+  Recent. Its edits and like stay with it.
+
 ## [2.1.0] - 2026-12-25
 
 ### Changed

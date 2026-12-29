@@ -1,28 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useEditorStore } from '../state/editor-store'
 import { triggerFileInput } from '../utils/file-io'
-import { getRecentFile, saveRecentFile } from '../utils/recent-files'
+import { canRename, getRecentFile, saveRecentFile } from '../utils/recent-files'
+import { askRename } from '../state/rename-store'
 import { markEditBaseline, persistCurrentEdits } from '../utils/recent-edits'
 import { RecentDropdown } from './RecentDropdown'
+import { LikeButton, LikedOnlyPill, ShareButton } from './Likes'
+import { DeleteButton } from './DeleteButton'
 import { HistoryButtons, PhotoButtons } from './EditTools'
-import { decodePhoto, photoShown, redecodeForHdr } from '../raw/decode-photo'
+import { decodePhoto, exifOrientationToRotation, photoShown, redecodeForHdr } from '../raw/decode-photo'
 import { hasNativeDecoder, rememberAppFile } from '../raw/native-decode'
 import { useHdrStore, wantHdr } from '../state/hdr-store'
-import { canShare, sharePhoto } from '../utils/share'
+import { canShare } from '../utils/share'
 import { useModeStore } from '../state/mode-store'
+import { closeDeletedPhoto } from '../utils/delete-photo'
 import { photoAcceptString, photoPickerTypes } from '../utils/photo-formats'
 import { canPickNatively, pickNatively } from '../utils/native-pick'
-
-// Map EXIF orientation to rotation degrees
-function exifOrientationToRotation(orientation: number): number {
-  switch (orientation) {
-    case 3: return 180
-    case 6: return 90
-    case 8: return 270
-    default: return 0
-  }
-}
-
 
 // Loads run one at a time and only the newest waiting request runs. Arrow-key
 // browsing can ask for several photos a second; overlapping loads would share
@@ -59,7 +52,6 @@ function enqueueLoad(job: () => Promise<void>): Promise<void> {
 
 export function Toolbar() {
   const fileName = useEditorStore((s) => s.fileName)
-  const [sharing, setSharing] = useState(false)
   const setImage = useEditorStore((s) => s.setImage)
   const setLoading = useEditorStore((s) => s.setLoading)
   const hdrOn = useHdrStore(wantHdr)
@@ -186,7 +178,11 @@ export function Toolbar() {
         alert(`Failed to load image: ${e instanceof Error ? e.message : e}`)
       })
     }
-    return () => { delete window.__rawEditorOpenURL }
+    window.__rawEditorClosePhoto = closeDeletedPhoto
+    return () => {
+      delete window.__rawEditorOpenURL
+      delete window.__rawEditorClosePhoto
+    }
   }, [])
 
   return (
@@ -202,7 +198,13 @@ export function Toolbar() {
       </div>
 
       <div className="toolbar-center">
-        {fileName && <span className="toolbar-filename">{fileName}</span>}
+        {fileName && (canRename() ? (
+          <button className="toolbar-filename toolbar-filename--rename" title="Rename this photo"
+            onClick={() => askRename({ fileName, fileSize: useEditorStore.getState().fileSize ?? undefined })}>
+            {fileName}
+          </button>
+        ) : <span className="toolbar-filename">{fileName}</span>)}
+        <LikedOnlyPill />
       </div>
 
       <div className="toolbar-right">
@@ -250,25 +252,10 @@ export function Toolbar() {
             Edit
           </button>
         </div>
-        {/* The macOS share menu, like Share in Photos or Preview (Mac app only). */}
-        {canShare() && <button
-          className="toolbar-btn toolbar-share"
-          onClick={(e) => {
-            const anchor = e.currentTarget.getBoundingClientRect()
-            setSharing(true)
-            sharePhoto(anchor)
-              .catch((err) => alert(`Couldn’t share the photo: ${err instanceof Error ? err.message : err}`))
-              .finally(() => setSharing(false))
-          }}
-          disabled={!fileName || sharing}
-          aria-busy={sharing}
-          aria-label="Share"
-          title={sharing ? 'Preparing the photo…' : 'Share: AirDrop, Messages, Mail and more'}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 3v12" /><path d="M8 7l4-4 4 4" /><path d="M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2" />
-          </svg>
-        </button>}
+        {/* The system's share menu, like Share in Photos or Preview (the apps only). */}
+        <DeleteButton />
+        <LikeButton />
+        {canShare() && <ShareButton />}
       </div>
     </div>
   )

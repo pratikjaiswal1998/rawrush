@@ -120,6 +120,11 @@ Everything runs on your Mac, iPhone or iPad. No images are uploaded anywhere. Th
 
 Exported and shared photos keep the original's details, including where it was taken if the photo has that.
 
+## Contributors
+
+- [Pratik Jaiswal](https://github.com/pratikjaiswal1998)
+- [Stomya](https://github.com/Stomya): liking, deleting, renaming, sorting and duplicating photos
+
 ## Tech Stack
 
 - React 19 + TypeScript + Vite

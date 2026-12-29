@@ -20,23 +20,75 @@ import WebKit
 final class FolderBrowser {
     enum Outcome { case file(URL), end, unreadable(folder: URL, Error) }
 
-
     private let queue = DispatchQueue(label: "RAWEditor.FolderBrowser")
     private var current: URL?
+    // A list to step through instead of the folder, while the current photo is
+    // in it: the one the photo was opened from, or all liked photos.
+    private var list: [URL] = []
+    private var likedList: [URL]?
 
-    func setCurrent(_ url: URL) { queue.async { self.current = url } }
+    /// `list`: the photos of the list it was opened from, in that list's order.
+    func setCurrent(_ url: URL, list: [URL] = []) { queue.async { self.current = url; self.list = list } }
+    func setList(_ list: [URL]) { queue.async { self.list = list } }
+    /// With "Liked only" and liked photos sorted by name: those, in that order.
+    func setLikedList(_ list: [URL]?) { queue.async { self.likedList = list } }
+
+    /// The current photo may have been renamed: go on from its new name.
+    func renamed(_ old: URL, to new: URL) {
+        let same = { (url: URL) in url.standardizedFileURL == old.standardizedFileURL }
+        queue.async {
+            if self.current.map(same) == true { self.current = new }
+            self.list = self.list.map { same($0) ? new : $0 }
+        }
+    }
+
+    /// The current photo is now `copy`, which comes right after `photo` in the list.
+    func duplicated(_ photo: URL, as copy: URL) {
+        queue.async {
+            if let at = self.list.firstIndex(where: { $0.standardizedFileURL == photo.standardizedFileURL }) {
+                self.list.insert(copy, at: at + 1)
+            }
+            self.current = copy
+        }
+    }
 
     /// The file `step` (±1) away from the last one, or `.end` past either end
     /// of the folder (or with nothing open). Calls back on the main queue.
-    func step(_ step: Int, completion: @escaping (Outcome) -> Void) {
+    /// `where`: skips the files it's false for (only liked photos).
+    func step(_ step: Int, where wanted: ((URL) -> Bool)? = nil, completion: @escaping (Outcome) -> Void) {
         queue.async {
-            let outcome = self.resolve(step)
+            let outcome = self.resolve(step, wanted)
             DispatchQueue.main.async { completion(outcome) }
         }
     }
 
-    private func resolve(_ step: Int) -> Outcome {
+    /// `photo` was deleted: the next file, or the previous one if it was the
+    /// last. Doesn't call back if the arrow keys have already moved on.
+    func leave(_ photo: URL, where wanted: @escaping (URL) -> Bool, completion: @escaping (Outcome) -> Void) {
+        queue.async {
+            guard self.current?.path == photo.path else { return }
+            var outcome = self.resolve(1, wanted)
+            if case .end = outcome { outcome = self.resolve(-1, wanted) }
+            DispatchQueue.main.async { completion(outcome) }
+        }
+    }
+
+    private func resolve(_ step: Int, _ wanted: ((URL) -> Bool)?) -> Outcome {
         guard let current else { return .end }
+        let list = likedList ?? self.list
+        if let at = list.firstIndex(where: { $0.standardizedFileURL == current.standardizedFileURL }) {
+            // Files that are gone (moved, trashed, on an unplugged disk) are skipped.
+            var next = at + step
+            while list.indices.contains(next) {
+                let url = list[next]
+                if FileManager.default.isReadableFile(atPath: url.path), wanted?(url) ?? true {
+                    self.current = url
+                    return .file(url)
+                }
+                next += step
+            }
+            return .end
+        }
         let folder = current.deletingLastPathComponent()
         let names: [String]
         do {
@@ -52,13 +104,49 @@ final class FolderBrowser {
         // if the current file was renamed or deleted meanwhile.
         let name = current.lastPathComponent
         let before = { (a: String, b: String) in a.localizedStandardCompare(b) == .orderedAscending }
-        let target = step > 0
-            ? names.filter { before(name, $0) }.min(by: before)
-            : names.filter { before($0, name) }.max(by: before)
+        let there = names.filter { step > 0 ? before(name, $0) : before($0, name) }
+            .filter { wanted?(folder.appendingPathComponent($0)) ?? true }
+        let target = step > 0 ? there.min(by: before) : there.max(by: before)
         guard let target else { return .end }
         let url = folder.appendingPathComponent(target)
         self.current = url
         return .file(url)
+    }
+}
+
+// MARK: - Photos removed from RawRush
+
+/// Photos removed from RawRush whose files stay in their folder: the arrow keys
+/// skip them. Opening one again (from Finder, Open…) brings it back.
+final class RemovedPhotos {
+    private let file: URL
+    private let lock = NSLock()
+    private var keys: Set<String>
+
+    init(file: URL) {
+        self.file = file
+        keys = (try? JSONDecoder().decode(Set<String>.self, from: Data(contentsOf: file))) ?? []
+    }
+
+    /// Where it is and its size, so another photo saved there later still shows.
+    private static func key(_ url: URL) -> String {
+        "\(url.deletingLastPathComponent().path)/\(LikedPhotos.name(of: url) ?? url.lastPathComponent)"
+    }
+
+    func contains(_ url: URL) -> Bool { lock.withLock { !keys.isEmpty && keys.contains(Self.key(url)) } }
+
+    func add(_ url: URL) throws { try change { $0.insert(Self.key(url)) } }
+
+    func restore(_ url: URL) { if contains(url) { try? change { $0.remove(Self.key(url)) } } }
+
+    private func change(_ body: (inout Set<String>) -> Void) throws {
+        try lock.withLock {
+            var new = keys
+            body(&new)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(new).write(to: file, options: .atomic)
+            keys = new
+        }
     }
 }
 
@@ -86,22 +174,48 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RawRush presets", isDirectory: true)
     }()
+    /// Liked photos (likes-store.ts), next to the saves: Documents › RawRush likes.
+    private static let likesFolder: URL = {
+        if CommandLine.arguments.contains("--saves-dir") {
+            return folder.appendingPathComponent("Likes", isDirectory: true)
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RawRush likes", isDirectory: true)
+    }()
+    /// Photos removed from RawRush only (with `--saves-dir`, in its Removed folder).
+    let removed = RemovedPhotos(file: CommandLine.arguments.contains("--saves-dir")
+        ? folder.appendingPathComponent("Removed/removed.json")
+        : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RawRush/removed.json"))
+    /// D or the trash button: asks what to do with the photo ("remove", "trash" or "cancel").
+    var onDeleteAsk: ((URL, @escaping (String) -> Void) -> Void)?
+    /// The photo is gone from RawRush: show another.
+    var onDeleted: ((URL) -> Void)?
+    let likes: LikedPhotos
     private let queue = DispatchQueue(label: "RawRush.EditSaves")
     private let onWriteError: (Error) -> Void
     /// Recent asked to open a photo: its URL, and whether it's still there.
-    private let onOpen: (URL, Bool) -> Void
+    private let onOpen: (URL, Bool, [URL]) -> Void
     /// Photos the app handed to the page, by save name (`<name> [<size>]`):
     /// a photo's save file records where it is, so Recent can open it again.
     private var photoPaths: [String: String] = [:]
-    init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool) -> Void) {
+    /// The page renamed a photo: its old and new URL.
+    var onRename: ((URL, URL) -> Void)?
+    /// The page duplicated a photo: its URL and the copy's, to open.
+    var onDuplicate: ((URL, URL) -> Void)?
+    init(onWriteError: @escaping (Error) -> Void, onOpen: @escaping (URL, Bool, [URL]) -> Void, lend: @escaping (URL) -> String) {
+        likes = LikedPhotos(folder: Self.likesFolder, resolve: { path in
+            path.hasPrefix("/") && FileManager.default.isReadableFile(atPath: path) ? URL(fileURLWithPath: path) : nil
+        }, lend: lend)
         self.onWriteError = onWriteError
         self.onOpen = onOpen
     }
 
     func notePhoto(_ url: URL) {
         queue.async {
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return }
-            self.photoPaths["\(url.lastPathComponent) [\(size)]"] = url.path
+            guard let name = LikedPhotos.name(of: url) else { return }
+            self.photoPaths[name] = url.path
+            self.likes.found(name, at: url.path)
         }
     }
 
@@ -120,6 +234,18 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
         guard let body = message.body as? [String: Any], let op = body["op"] as? String else {
             replyHandler(nil, "Bad message"); return
         }
+        if op == "photoDeleteAsk" {
+            queue.async {
+                let photo = (body["file"] as? String).flatMap { self.photoPaths[$0] }.map { URL(fileURLWithPath: $0) }
+                DispatchQueue.main.async {
+                    guard let photo, let ask = self.onDeleteAsk else {
+                        replyHandler(nil, "RawRush doesn’t know where its file is. Open it from Finder or with Open, then try again."); return
+                    }
+                    ask(photo) { replyHandler($0, nil) }
+                }
+            }
+            return
+        }
         queue.async {
             do {
                 let reply = try self.handle(op, body)
@@ -131,6 +257,115 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
                 }
             }
         }
+    }
+
+    private struct RenameError: LocalizedError { let errorDescription: String? }
+
+    /// Renames a photo's file where it is: `file` is its save name, `path` where
+    /// its save says it is (if it wasn't opened since launch), `to` the new name
+    /// without the extension, which stays. Never replaces another file. Its
+    /// edits and its like move along. Answers `{fileName, path}`.
+    private func rename(_ body: [String: Any]) throws -> Any {
+        let fm = FileManager.default
+        guard let file = body["file"] as? String, let to = body["to"] as? String else { throw CocoaError(.coderInvalidValue) }
+        guard let path = photoPaths[file] ?? (body["path"] as? String), path.hasPrefix("/"), fm.fileExists(atPath: path) else {
+            throw RenameError(errorDescription: "RawRush can’t find this photo any more. Open it again, then rename it.")
+        }
+        let old = URL(fileURLWithPath: path)
+        // Another photo may have taken this name since it was saved.
+        guard LikedPhotos.name(of: old) == file else {
+            throw RenameError(errorDescription: "The photo there has changed. Open it again, then rename it.")
+        }
+        let stem = to.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stem.isEmpty, !stem.hasPrefix("."), !stem.contains("/"), !stem.contains(":") else {
+            throw RenameError(errorDescription: "A name can’t be empty, start with a period, or contain / or :.")
+        }
+        let name = old.pathExtension.isEmpty ? stem : "\(stem).\(old.pathExtension)"
+        let new = old.deletingLastPathComponent().appendingPathComponent(name)
+        // Only upper or lower case differs: on most disks that's the same file.
+        let sameFile = (try? old.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier)
+            .flatMap { id in (try? new.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier).map { id.isEqual($0) } } ?? false
+        if renamex_np(old.path, new.path, sameFile ? 0 : UInt32(RENAME_EXCL)) != 0 {
+            let code = errno
+            if code == EEXIST { throw RenameError(errorDescription: "There’s already a “\(name)” in this folder.") }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
+        guard let newFile = LikedPhotos.name(of: new) else { throw CocoaError(.fileNoSuchFile) }
+        photoPaths[file] = nil
+        photoPaths[newFile] = new.path
+        for folder in [Self.folder, likes.folder] {
+            try moveRecord(in: folder, from: file, to: newFile, name: name, old: path, new: new.path)
+        }
+        DispatchQueue.main.async { self.onRename?(old, new) }
+        return ["fileName": name, "path": new.path]
+    }
+
+    /// Copies a photo's file next to it ("x copy.jpg", as Finder names it), with
+    /// its saved edits. Never replaces a file.
+    private func duplicate(_ body: [String: Any]) throws -> Any {
+        let fm = FileManager.default
+        guard let file = body["file"] as? String else { throw CocoaError(.coderInvalidValue) }
+        guard let path = photoPaths[file] ?? (body["path"] as? String), path.hasPrefix("/"), fm.fileExists(atPath: path) else {
+            throw RenameError(errorDescription: "RawRush can’t find this photo any more. Open it again, then duplicate it.")
+        }
+        let photo = URL(fileURLWithPath: path)
+        guard LikedPhotos.name(of: photo) == file else {
+            throw RenameError(errorDescription: "The photo there has changed. Open it again, then duplicate it.")
+        }
+        // A copy of "x copy" is "x copy 2".
+        let stem = photo.deletingPathExtension().lastPathComponent
+            .replacingOccurrences(of: " copy( [0-9]+)?$", with: "", options: .regularExpression)
+        var number = 1, copy: URL
+        repeat {
+            let name = stem + (number == 1 ? " copy" : " copy \(number)")
+            copy = photo.deletingLastPathComponent()
+                .appendingPathComponent(photo.pathExtension.isEmpty ? name : "\(name).\(photo.pathExtension)")
+            number += 1
+        } while fm.fileExists(atPath: copy.path)
+        try fm.copyItem(at: photo, to: copy)
+        do {
+            guard let newFile = LikedPhotos.name(of: copy) else { throw CocoaError(.fileNoSuchFile) }
+            let source = try SavedFiles.url(named: file, in: Self.folder), target = try SavedFiles.url(named: newFile, in: Self.folder)
+            // Edits left from an earlier photo of that name and size go to the Trash.
+            if fm.fileExists(atPath: target.path) { try fm.trashItem(at: target, resultingItemURL: nil) }
+            if fm.fileExists(atPath: source.path) {
+                guard var record = try JSONSerialization.jsonObject(with: Data(contentsOf: source)) as? [String: Any] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                record["fileName"] = copy.lastPathComponent
+                record["path"] = copy.path
+                try JSONSerialization.data(withJSONObject: record, options: [.prettyPrinted, .withoutEscapingSlashes])
+                    .write(to: target, options: .atomic)
+            }
+        } catch {
+            try? fm.removeItem(at: copy) // no copy without its edits
+            throw error
+        }
+        removed.restore(copy)
+        DispatchQueue.main.async { self.onDuplicate?(photo, copy) }
+        return copy.lastPathComponent
+    }
+
+    /// A photo's save or like under its new name. If it was recorded for a copy
+    /// of the photo somewhere else, that one keeps it too.
+    private func moveRecord(in folder: URL, from file: String, to newFile: String, name: String, old: String, new: String) throws {
+        let fm = FileManager.default
+        let source = try SavedFiles.url(named: file, in: folder), target = try SavedFiles.url(named: newFile, in: folder)
+        guard let data = try? Data(contentsOf: source),
+              var record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        let elsewhere = (record["path"] as? String).map { $0 != old && fm.fileExists(atPath: $0) } ?? false
+        record["fileName"] = name
+        record["path"] = new
+        let json = try JSONSerialization.data(withJSONObject: record, options: [.prettyPrinted, .withoutEscapingSlashes])
+        // Edits left from an earlier photo of that name and size go to the Trash.
+        let caseOnly = source.lastPathComponent.lowercased() == target.lastPathComponent.lowercased()
+        if !caseOnly, fm.fileExists(atPath: target.path) { try fm.trashItem(at: target, resultingItemURL: nil) }
+        if caseOnly { try fm.removeItem(at: source) }
+        do { try json.write(to: target, options: .atomic) } catch {
+            if caseOnly { try? data.write(to: source) } // as it was
+            throw error
+        }
+        if !caseOnly, !elsewhere { try fm.removeItem(at: source) }
     }
 
     private func handle(_ op: String, _ body: [String: Any]) throws -> Any {
@@ -156,12 +391,30 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             guard fm.fileExists(atPath: url.path) else { return false }
             if op == "trash" { try fm.trashItem(at: url, resultingItemURL: nil) } else { try fm.removeItem(at: url) }
             return true
+        case "photoDelete":
+            guard let name = body["file"] as? String, let path = photoPaths[name], let how = body["how"] as? String,
+                  how == "trash" || how == "remove" else { throw CocoaError(.fileNoSuchFile) }
+            let photo = URL(fileURLWithPath: path)
+            if how == "trash" { try fm.trashItem(at: photo, resultingItemURL: nil) } else { try removed.add(photo) }
+            // The photo is gone: its edits (to the Trash) and like go too, but
+            // one that won't go mustn't look as if the photo is still there.
+            let save = try SavedFiles.url(named: name, in: Self.folder)
+            if fm.fileExists(atPath: save.path) { try? fm.trashItem(at: save, resultingItemURL: nil) }
+            _ = try? likes.handle("likeRemove", ["file": name], paths: photoPaths)
+            photoPaths[name] = nil
+            DispatchQueue.main.async { self.onDeleted?(photo) }
+            return true
         case "open":
             // Recent: open the photo where its save says it is, as if from Finder.
             guard let path = body["path"] as? String, path.hasPrefix("/") else { throw CocoaError(.fileNoSuchFile) }
             let found = fm.isReadableFile(atPath: path)
-            DispatchQueue.main.async { self.onOpen(URL(fileURLWithPath: path), found) }
+            let list = (body["list"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }
+            DispatchQueue.main.async { self.onOpen(URL(fileURLWithPath: path), found, list) }
             return found
+        case "rename":
+            return try rename(body)
+        case "duplicate":
+            return try duplicate(body)
         case "recent":
             // The most recently opened or edited, newest first.
             return SavedFiles.newest((body["limit"] as? NSNumber)?.intValue ?? 10, in: Self.folder)
@@ -179,7 +432,7 @@ final class EditSaves: NSObject, WKScriptMessageHandlerWithReply {
             DispatchQueue.main.async { NSWorkspace.shared.open(Self.presetsFolder) }
             return true
         default:
-            throw CocoaError(.featureUnsupported)
+            return try likes.handle(op, body, paths: photoPaths)
         }
     }
 }
@@ -236,25 +489,41 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         window.collectionBehavior.insert(.fullScreenPrimary)
         super.init(window: window)
         placeWindow(window)
-        schemeHandler.onShare = { [weak self] file, rect in self?.share(file, from: rect) }
+        schemeHandler.onShare = { [weak self] files, rect in self?.share(files, from: rect) }
 
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         // Arrow keys in the page ask for the previous (-1) / next (1) photo.
         webView.configuration.userContentController.add(ScriptMessageRelay { [weak self] body in
-            guard let step = (body as? NSNumber)?.intValue, step != 0 else { return }
-            self?.browse(step > 0 ? 1 : -1)
+            guard let self, let body = body as? [String: Any] else { return }
+            let list = (body["list"] as? [String])?.map { URL(fileURLWithPath: $0) }
+            guard let step = (body["step"] as? NSNumber)?.intValue, step != 0 else { self.browser.setList(list ?? []); return }
+            self.likedOnly = body["likedOnly"] as? Bool ?? false
+            self.browser.setLikedList(self.likedOnly ? list : nil)
+            self.browse(step > 0 ? 1 : -1)
         }, name: "rawEditorBrowse")
+        let handler = schemeHandler
         let saves = EditSaves(onWriteError: { [weak self] error in self?.reportSaveError(error) },
-                              onOpen: { [weak self] url, found in self?.reopen(url, found: found) })
+                              onOpen: { [weak self] url, found, list in self?.reopen(url, found: found, list: list) },
+                              lend: { handler.lend($0) })
         self.saves = saves
+        saves.onDeleteAsk = { [weak self] photo, answer in self?.askDelete(photo, answer) ?? answer("cancel") }
+        saves.onDeleted = { [weak self] photo in self?.showNext(after: photo) }
+        saves.onDuplicate = { [weak self] photo, copy in
+            self?.browser.duplicated(photo, as: copy)
+            self?.load(copy, browse: false)
+        }
+        saves.onRename = { [weak self] old, new in
+            self?.browser.renamed(old, to: new)
+            handler.renamed(old, to: new)
+        }
         webView.configuration.userContentController.addScriptMessageHandler(saves, contentWorld: .page, name: "rawRushSaves")
         // What the page can ask of the app (src/raw/native-decode.ts), and how
         // far above SDR white the window's screen can show (src/state/hdr-store.ts).
         let headroom = (window.screen ?? NSScreen.main)?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
         webView.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, video: true, startInViewer: \(startInViewer)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
+            source: "window.__rawRushApp = {decode: true, hdrExport: \(PhotoCodec.canEncodeHDR), share: true, video: true, rename: true, startInViewer: \(startInViewer)}; window.__rawRushScreenInfo = {headroom: \(headroom)};"
                 + (CommandLine.arguments.contains("--snapshot") ? " window.__rawRushTest = true;" : ""),
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
@@ -298,19 +567,67 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     // Open a file from Finder / File ▸ Open… / Recent; the arrow keys then
     // step through its folder. `viewer`: show it in the photo viewer (opened
     // from Finder or the Dock); otherwise the page keeps its mode.
-    func open(_ url: URL, viewer: Bool = false) {
-        browser.setCurrent(url)
+    func open(_ url: URL, viewer: Bool = false, list: [URL] = []) {
+        browser.setCurrent(url, list: list)
+        saves?.removed.restore(url)
         load(url, browse: false, viewer: viewer)
     }
 
-    // Arrow keys: the previous/next photo in the current photo's folder.
+    // Arrow keys: the previous/next photo in the current photo's folder (or the
+    // previous/next liked one there), or in the name-sorted list it's from.
+    private var likedOnly = false
     func browse(_ step: Int) {
-        browser.step(step) { [weak self] outcome in
+        browser.step(step, where: shown) { [weak self] outcome in
             guard let self else { return }
             switch outcome {
             case .file(let url): self.load(url, browse: true)
             case .end: break // past either end: nothing happens, as in Photos or Lightroom
             case .unreadable(let folder, let error): self.reportUnreadable(folder, error)
+            }
+        }
+    }
+
+    /// Which of a folder's photos the arrow keys show: not those removed from
+    /// RawRush and, with "Liked only", just the liked ones.
+    private var shown: (URL) -> Bool {
+        let removed = saves?.removed, likes = likedOnly ? saves?.likes : nil
+        return { url in
+            if removed?.contains(url) == true { return false }
+            guard let likes else { return true }
+            return LikedPhotos.name(of: url).map(likes.contains) ?? false
+        }
+    }
+
+    // D or the trash button: only take the photo out of RawRush, or move its
+    // file to the Trash too? Return picks the one that keeps the file.
+    private func askDelete(_ photo: URL, _ answer: @escaping (String) -> Void) {
+        let args = CommandLine.arguments // test hook: `--delete-answer <remove|trash|cancel>`
+        if let i = args.firstIndex(of: "--delete-answer"), i + 1 < args.count { answer(args[i + 1]); return }
+        guard let window, window.attachedSheet == nil else { answer("cancel"); return }
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(photo.lastPathComponent)”?"
+        alert.informativeText = "Remove from RawRush: the photo stays in Finder, but RawRush no longer shows it. Open it from Finder to bring it back.\n\nMove to Trash: the photo leaves its folder in Finder too. You can put it back until you empty the Trash.\n\nEither way, its RawRush edits go to the Trash."
+        alert.addButton(withTitle: "Remove from RawRush")
+        let trash = alert.addButton(withTitle: "Move to Trash")
+        trash.hasDestructiveAction = true
+        trash.keyEquivalent = "\u{8}"
+        trash.keyEquivalentModifierMask = .command
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { response in
+            answer(response == .alertFirstButtonReturn ? "remove" : response == .alertSecondButtonReturn ? "trash" : "cancel")
+        }
+    }
+
+    /// The next photo in the folder, else the one before, else none.
+    private func showNext(after photo: URL) {
+        browser.leave(photo, where: shown) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .file(let url): self.load(url, browse: true)
+            case .end: self.webView.evaluateJavaScript("window.__rawEditorClosePhoto && window.__rawEditorClosePhoto()", completionHandler: nil)
+            case .unreadable(let folder, let error):
+                self.webView.evaluateJavaScript("window.__rawEditorClosePhoto && window.__rawEditorClosePhoto()", completionHandler: nil)
+                self.reportUnreadable(folder, error)
             }
         }
     }
@@ -346,23 +663,23 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     }
 
     // The page's Share button: the macOS share menu (AirDrop, Messages, Mail,
-    // Notes, Photos…) for the photo with its edits, under the button.
+    // Notes, Photos…) for photos with their edits, under the button.
     private var sharePicker: NSSharingServicePicker?
     /// Test runs (`--snapshot`) don't show the menu (it could take the
     /// user's clicks); they report what it would show in the status JSON.
     private(set) var shareReportForTesting = ""
 
-    func share(_ file: URL, from rect: CGRect) {
+    func share(_ files: [URL], from rect: CGRect) {
         // CSS pixels are the web view's points (the page isn't zoomed).
         var anchor = NSRect(x: rect.minX, y: rect.minY, width: max(rect.width, 1), height: max(rect.height, 1))
         if !webView.isFlipped { anchor.origin.y = webView.bounds.height - anchor.maxY }
         let below: NSRectEdge = webView.isFlipped ? .maxY : .minY
         if CommandLine.arguments.contains("--snapshot") {
-            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            shareReportForTesting = "\(file.path) \(size) bytes at [\(Int(anchor.minX)),\(Int(anchor.minY)),\(Int(anchor.width)),\(Int(anchor.height))] in \(Int(webView.bounds.width))x\(Int(webView.bounds.height)) flipped:\(webView.isFlipped)"
+            let list = files.map { "\($0.path) \((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) bytes" }
+            shareReportForTesting = "\(list.joined(separator: "; ")) at [\(Int(anchor.minX)),\(Int(anchor.minY)),\(Int(anchor.width)),\(Int(anchor.height))] in \(Int(webView.bounds.width))x\(Int(webView.bounds.height)) flipped:\(webView.isFlipped)"
             return
         }
-        let picker = NSSharingServicePicker(items: [file])
+        let picker = NSSharingServicePicker(items: files)
         sharePicker = picker
         picker.show(relativeTo: anchor, of: webView, preferredEdge: below)
     }
@@ -373,13 +690,14 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     /// folder, and its save file records where it is (for Recent).
     private func picked(_ url: URL) {
         browser.setCurrent(url)
+        saves?.removed.restore(url)
         saves?.notePhoto(url)
     }
 
     // Recent: open the photo where its save file says it is, as if from
     // Finder. If it isn't there any more, ask where it is now.
-    private func reopen(_ url: URL, found: Bool) {
-        if found { open(url); return }
+    private func reopen(_ url: URL, found: Bool, list: [URL]) {
+        if found { open(url, list: list); return }
         if Self.answerPanelForTesting({ [weak self] picked in if let picked { self?.open(picked) } }) { return }
         guard let window else { return }
         let folder = url.deletingLastPathComponent()

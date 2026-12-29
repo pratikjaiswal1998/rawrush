@@ -70,7 +70,7 @@ that photo's exports. Left out: what describes the original file (size,
 orientation, colors) and the camera maker's own notes (its gain map, its Live
 Photo). The app keeps the details of the last 8 photos decoded, in memory.
 
-## Share (`src/utils/share.ts`, Mac app only)
+## Share (`src/utils/share.ts`, the apps only)
 
 The toolbar's Share button opens the macOS share menu (AirDrop, Messages,
 Mail, Notes, Photos and the rest), like Share in Photos or Preview.
@@ -85,6 +85,15 @@ Mail, Notes, Photos and the rest), like Share in Photos or Preview.
    shows an `NSSharingServicePicker` for that file under the button.
 
 A 12 MP photo takes about 0.2 s from the click to the menu.
+
+**All liked photos** (`shareLiked`): with other photos liked, Share asks whether
+to send this one or all of them. They're made one at a time on a renderer of
+their own, so the open photo stays as it is: `likeFile` lends the page the file,
+it's decoded, and its saved edits and Local Looks are applied. Each JPEG is
+POSTed with `&batch=<number>` (saved only; a second photo of the same name becomes
+`<name> 2.jpg`), then `/__share?batch=<number>&show=1` opens the menu with all of
+them. Photos that are gone or won't open are named, and the rest can still be
+shared. On iPhone the screen stays on while they're prepared.
 
 ## Video export (`src/utils/video-export.ts`)
 

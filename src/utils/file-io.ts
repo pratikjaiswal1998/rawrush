@@ -55,8 +55,8 @@ const FORMAT_EXT: Record<ImageFormat, string> = {
  * The apps write it themselves, which keeps the photo's details (capture date,
  * camera, lens, location…); a browser's encoder drops them.
  */
-export function encodeImage(render: SdrRender, format: ImageFormat, quality: number): Promise<Blob> {
-  if (hasNativeDecoder() && format !== 'webp') return encodePhoto(render, format, quality / 100)
+export function encodeImage(render: SdrRender, format: ImageFormat, quality: number, details?: string): Promise<Blob> {
+  if (hasNativeDecoder() && format !== 'webp') return encodePhoto(render, format, quality / 100, details)
   return new Promise((resolve, reject) => {
     renderToCanvas(render).toBlob(
       (blob) => blob ? resolve(blob) : reject(new Error('Canvas encode failed')),

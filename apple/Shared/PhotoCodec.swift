@@ -322,14 +322,30 @@ enum ShareFiles {
 
     static func clear() { try? FileManager.default.removeItem(at: folder) }
 
-    static func save(_ jpeg: Data, named name: String) throws -> URL {
+    /// `batch`: the photos shared together, in one folder; two of the same
+    /// name (from different folders, or a RAW and its JPEG) both stay.
+    static func save(_ jpeg: Data, named name: String, batch: Int? = nil) throws -> URL {
         guard jpeg.starts(with: [0xFF, 0xD8]) else { throw PhotoCodec.Failure("The photo to share arrived incomplete.") }
         var fileName = (name as NSString).lastPathComponent.replacingOccurrences(of: ":", with: "-")
         if fileName.isEmpty || fileName.hasPrefix(".") { fileName = "Photo.jpg" }
-        let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = folder.appendingPathComponent(batch.map(String.init) ?? UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let file = dir.appendingPathComponent(fileName)
+        var file = dir.appendingPathComponent(fileName)
+        let stem = (fileName as NSString).deletingPathExtension, ext = (fileName as NSString).pathExtension
+        var n = 2
+        while FileManager.default.fileExists(atPath: file.path) {
+            file = dir.appendingPathComponent("\(stem) \(n)").appendingPathExtension(ext)
+            n += 1
+        }
         try jpeg.write(to: file)
         return file
+    }
+
+    /// The photos saved for `batch`, in name order.
+    static func batch(_ batch: Int) throws -> [URL] {
+        let dir = folder.appendingPathComponent(String(batch), isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        guard !files.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+        return files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 }

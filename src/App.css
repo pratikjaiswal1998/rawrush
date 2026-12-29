@@ -163,6 +163,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  vertical-align: middle;
 }
 
 .toolbar-btn {
@@ -1570,6 +1571,112 @@
   background: var(--bg-hover);
   color: var(--text-primary);
 }
+
+/* ===== RENAMING (RenameDialog.tsx) ===== */
+.toolbar-filename--rename { padding: 3px 8px; border-radius: 6px; cursor: text; }
+.toolbar-filename--rename:hover { background: var(--bg-hover); color: var(--text-primary); }
+.recent-dd-rename:hover { background: var(--bg-hover); color: var(--text-primary); }
+.rename-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 18vh;
+  background: rgba(0, 0, 0, 0.35);
+}
+.ctx-menu.rename-box { position: static; width: 380px; max-width: calc(100vw - 24px); }
+.rename-box .ctx-sub { max-width: none; white-space: normal; }
+.rename-field { display: flex; align-items: center; gap: 6px; }
+.rename-field .ctx-name-input { flex: 1; min-width: 0; }
+.rename-ext { color: var(--text-secondary); }
+
+/* ===== LIKED PHOTOS (Likes.tsx) ===== */
+.like-btn--on,
+.liked-heart--on,
+.recent-dd-del.liked-heart--on:hover,
+.share-menu svg {
+  color: #ff5c7a;
+}
+.like-btn--photo { display: none; }
+@media (max-width: 767px) {
+  .toolbar .like-btn { display: none; }
+  .toolbar-btn.like-btn--photo {
+    display: flex;
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 5;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(20, 20, 23, 0.55);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}
+.recent-dd-del.liked-heart:hover { background: var(--bg-hover); }
+.recent-dd-tabs { margin: 2px 2px 6px; }
+.recent-dd-tabs .toolbar-mode-btn { flex: 1; }
+.list-sort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 10px 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.list-sort select {
+  min-height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  font: inherit;
+}
+.liked-list {
+  max-height: min(420px, 50vh);
+  max-height: min(420px, 50dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.liked-item--off .recent-dd-name { opacity: 0.5; }
+.liked-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.liked-actions {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.liked-share { background: var(--accent-subtle); }
+.liked-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+  color: #ff5c7a;
+  background: rgba(255, 92, 122, 0.12);
+}
+.share-menu .ctx-item:hover:not(:disabled) svg { color: inherit; }
 
 /* ===== NARROW VIEWPORT (phones) ===== */
 /* Hide toolbar button labels & shrink toolbar padding so the row never overflows on 320–480px screens */

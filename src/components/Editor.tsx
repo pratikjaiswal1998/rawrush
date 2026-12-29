@@ -2,6 +2,12 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { startUndoStep, useEditorStore } from '../state/editor-store'
 import { useModeStore } from '../state/mode-store'
 import { Canvas } from './Canvas'
+import { LikeButton, ShareProgress } from './Likes'
+import { canLike, loadLikes, toggleLike, useLikesStore } from '../state/likes-store'
+import { arrowKeyList, useSortStore } from '../state/sort-store'
+import { RenameDialog } from './RenameDialog'
+import { useRenameStore } from '../state/rename-store'
+import { useShareProgress } from '../utils/share'
 import { Toolbar } from './Toolbar'
 import { Histogram } from './Histogram'
 import { AdjustmentPanel } from './AdjustmentPanel'
@@ -11,6 +17,7 @@ import { ExportDialog } from './ExportDialog'
 import { SidebarSection } from './SidebarSection'
 import { HistoryButtons, PhotoButtons } from './EditTools'
 import { persistCurrentEdits } from '../utils/recent-edits'
+import { canDelete, deletePhoto } from '../utils/delete-photo'
 import { copyCurrentSettings, pasteSettings } from '../utils/presets'
 import type { AdjustmentTab } from '../state/types'
 
@@ -27,6 +34,9 @@ const TABS: { id: AdjustmentTab; label: string }[] = [
 
 // The bottom panel dragged all the way down: just its header and the tabs.
 const collapsedHeight = (sheet: HTMLElement) => sheet.querySelector<HTMLElement>('.tab-content')!.offsetTop
+
+/** Keys don't reach the photo behind a dialog. */
+const dialogOpen = () => useRenameStore.getState().photo !== null || useShareProgress.getState().progress !== null
 
 export function Editor() {
   const activeTab = useEditorStore((s) => s.activeTab)
@@ -173,10 +183,37 @@ export function Editor() {
     }
   }, [])
 
+  // The liked photos, and L to like the open one, also in the photo viewer.
+  useEffect(() => {
+    if (!canLike()) return
+    void loadLikes().catch((e) => console.warn('Couldn’t read the liked photos:', e))
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'l' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+      const t = e.target
+      if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'checkbox')) return
+      if (!dialogOpen()) toggleLike()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // D deletes the open photo, also in the photo viewer (the Mac app asks first).
+  useEffect(() => {
+    if (!canDelete()) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'd' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+      const t = e.target
+      if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'checkbox')) return
+      if (!dialogOpen()) void deletePhoto()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
+      if (e.target instanceof HTMLInputElement || dialogOpen()) return
       // The photo viewer has no editing: its keys mustn't change the photo.
       if (useModeStore.getState().mode === 'viewer') return
 
@@ -244,7 +281,8 @@ export function Editor() {
     }
   }, [])
 
-  // Arrow keys step to the previous/next photo in the current photo's folder.
+  // Arrow keys step to the previous/next photo in the current photo's folder,
+  // or in the name-sorted Recent or Liked list it was opened from.
   // Only in the Mac app: a web page can't list a folder. Left/Right always
   // browse (as in Lightroom); Up/Down browse too, except on a focused slider,
   // which they nudge. Never while typing in a field.
@@ -259,7 +297,10 @@ export function Editor() {
       if (t instanceof HTMLElement && t.isContentEditable) return
       if (t instanceof HTMLInputElement && (t.type !== 'range' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) return
       e.preventDefault()
-      browser.postMessage(step)
+      if (dialogOpen()) return
+      const { onlyLiked: likedOnly, photos } = useLikesStore.getState()
+      const list = likedOnly ? arrowKeyList(photos, useSortStore.getState().liked) : []
+      browser.postMessage(list.length > 0 ? { step, likedOnly, list } : { step, likedOnly })
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -275,6 +316,7 @@ export function Editor() {
         <div className="editor-canvas-area">
           <Canvas />
           <Histogram />
+          <LikeButton onPhoto />
         </div>
 
         {/* Desktop sidebar — all panels stacked, hidden on mobile via CSS */}
@@ -336,6 +378,9 @@ export function Editor() {
           <ExportDialog />
         </div>
       </div>
+
+      <ShareProgress />
+      <RenameDialog />
 
       {/* Loading overlay */}
       {isLoading && (
