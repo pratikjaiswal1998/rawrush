@@ -25,6 +25,22 @@ Notable changes to RawRush. The format follows
 - Mac: rename a photo's file: click its name in the toolbar, or the pencil in
   Recent. Its edits and like stay with it.
 
+### Changed
+
+- Mac: two fingers on the trackpad move a zoomed photo. They used to zoom it:
+  pinch for that, or hold ⌘ or ⌥ with two fingers. A mouse wheel still zooms.
+
+### Fixed
+
+- Mac: a pinch or the mouse wheel zooms in on the spot under the pointer. It
+  always zoomed in on the middle of the photo.
+- Mac: a zoomed photo can be moved, with two fingers or by dragging it.
+- Mac: pinching a big photo keeps up with your fingers, and every notch of a
+  mouse wheel zooms the same, also when it's turned slowly.
+- Mac: zoomed out, a photo is no longer smaller than its zoom, and the handles
+  of a Local Look are on their spot on a photo that's smaller than the window.
+- Rotating a zoomed photo keeps the same part of it in view.
+
 ## [2.1.0] - 2026-12-25
 
 ### Changed

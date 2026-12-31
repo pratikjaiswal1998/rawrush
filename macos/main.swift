@@ -446,10 +446,32 @@ func edrReport(_ window: NSWindow) -> String {
     }.joined(separator: "; ")
 }
 
+// MARK: - Web view
+
+/// Tells the page what scrolls: fingers on a trackpad or Magic Mouse move the
+/// photo, a mouse wheel zooms it. The page's wheel events look the same for both.
+final class EditorWebView: WKWebView {
+    private var scrollSource = ""
+
+    override func scrollWheel(with event: NSEvent) {
+        // Only fingers have phases (began, changed, ended, momentum).
+        let source = !event.phase.isEmpty || !event.momentumPhase.isEmpty ? "fingers"
+            : event.hasPreciseScrollingDeltas ? "smooth" : "wheel"
+        if source != scrollSource {
+            scrollSource = source
+            evaluateJavaScript("window.__rawRushScroll = '\(source)'", completionHandler: nil)
+        }
+        super.scrollWheel(with: event)
+    }
+
+    /// A page that's loaded again has to be told again.
+    func pageLoaded() { scrollSource = "" }
+}
+
 // MARK: - Window controller
 
 final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
-    let webView: WKWebView
+    let webView: EditorWebView
     let schemeHandler: BundleSchemeHandler
     let browser = FolderBrowser()
     private var pageLoaded = false
@@ -468,7 +490,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
         // Test runs (--snapshot) keep running while the window is hidden, as
         // when the screen locks: by default WebKit suspends a hidden page.
         if CommandLine.arguments.contains("--snapshot") { config.preferences.inactiveSchedulingPolicy = .none }
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = EditorWebView(frame: .zero, configuration: config)
         webView.isInspectable = true
 
         // A real title bar (not full-size content): the traffic lights get their
@@ -764,6 +786,7 @@ final class EditorWindowController: NSWindowController, WKUIDelegate, WKNavigati
     // MARK: WKNavigationDelegate
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageLoaded = true
+        self.webView.pageLoaded()
         reportScreen(force: true)
         let queued = pendingLoads
         pendingLoads.removeAll()

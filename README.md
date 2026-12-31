@@ -77,7 +77,9 @@ Requires an Apple Silicon Mac with macOS 14 or later. Changes are listed in
 - Photos decoded by macOS: iPhone ProRAW's real raw data (JPEG XL compressed
   too), every camera RAW macOS knows, color-managed HEIC, JPEG, AVIF, JPEG XL,
   16-bit PNG and TIFF, OpenEXR, PSD and more
-- Trackpad pinch zoom, ⌘+ / ⌘− / ⌘0 to zoom or fit the photo
+- Zoom in on any spot: pinch on the trackpad or turn the mouse wheel over it,
+  then move the photo with two fingers or by dragging it. ⌘+ / ⌘− / ⌘0 zoom and
+  fit it
 
 ### Adjustments
 

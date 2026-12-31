@@ -43,6 +43,12 @@ interface Window {
   __rawEditorZoom?: (action: 'in' | 'out' | 'fit') => void
 }
 
+// Set by the native macOS wrapper before it passes on a scroll: what it comes
+// from, which wheel events don't say (Canvas.tsx, scrollSource).
+interface Window {
+  __rawRushScroll?: 'fingers' | 'wheel' | 'smooth'
+}
+
 // Set by the native macOS wrapper before the page loads: what it can do for
 // the page (native-decode.ts), and how far above SDR white the window's
 // screen can show (1 = SDR only), updated with a 'rawrush-screen' event.

@@ -60,12 +60,15 @@ A single-file AppKit app (no Xcode project). Targets Apple Silicon, macOS 14+.
 | web → Swift | `webkit.messageHandlers.rawEditorBrowse.postMessage({step: ±1, likedOnly})` | Arrow keys step through the folder. Registered through `ScriptMessageRelay`, which avoids a retain cycle |
 | Swift → web | `window.__rawEditorOpenURL(src, name, browse, viewer)` | Open a served file; `viewer` (from Finder or the Dock) switches to the photo viewer. Swift polls up to 5 s for it to exist |
 | Swift → web | `window.__rawEditorZoom('in'\|'out'\|'fit')` | View menu zoom |
+| Swift → web | `window.__rawRushScroll = 'fingers'\|'wheel'\|'smooth'` | What the next wheel events come from, set when it changes (`EditorWebView`): fingers move a zoomed photo, a mouse zooms it. The events themselves look the same |
 | Swift → web | `window.__rawRushApp = {decode, hdrExport, share, startInViewer}` | Set before the page loads: the app decodes photos; it can write HDR JPEGs (macOS 15+); it has the share menu; it was launched to open photos from Finder, so start in the photo viewer |
 | Swift → web | `window.__rawRushScreenInfo = {headroom}` and a `rawrush-screen` event | The window's screen's potential EDR headroom (1 = SDR), at load and when the window changes screens or display settings change |
 | Types | `src/vite-env.d.ts` | Declares them all |
 
 Trackpad pinch arrives in WKWebView as WebKit gesture events; `Canvas.tsx`
-turns them into zoom.
+turns them into zoom on the spot under the pointer. WebKit drops the ones that
+come in while the page is busy. So while zooming, the canvas is only scaled, and
+it's drawn at its new size once the zooming stops.
 
 ### Test hooks (command-line flags)
 

@@ -219,6 +219,10 @@
   position: relative;
 }
 
+/* Zoomed in: drag it to move it */
+.canvas-movable { cursor: grab; }
+.canvas-movable:active { cursor: grabbing; }
+
 .canvas-empty-state {
   position: absolute;
   inset: 0;

@@ -48,7 +48,9 @@ worker files. All processing is local; nothing is uploaded.
   whites, blacks, temperature, tint, vibrance, saturation, 8-channel HSL,
   shadow/mid/highlight color grading, sharpness);
 - `masks` (Local Looks) and `activeMaskId`; `rotation` (0/90/180/270);
-- UI state (tab, zoom/pan, histogram, before/after, loading);
+- UI state (tab, zoom/pan, histogram, before/after, loading). Pan is a part of
+  the photo's own size, so the same part of it stays in view when the window or
+  the panels change size;
 - undo history: `past` and `future`, up to 50 steps of
   `{adjustments, masks, rotation}`. Every change to those goes through `edit`,
   which records what they were before the step's first change. `Editor` starts

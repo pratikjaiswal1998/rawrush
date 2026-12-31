@@ -79,10 +79,21 @@ export const useEditorStore = create<EditorStore>()(
     startUndoStep()
   }
 
+  // Turning the photo keeps the part in the middle of the view there.
+  const turnTo = (rotation: number): Partial<EditorState> => {
+    let { panX, panY } = get()
+    const turns = (rotation - get().rotation + 360) % 360 / 90
+    for (let i = 0; i < turns; i++) [panX, panY] = [-panY, panX]
+    return { rotation, panX, panY }
+  }
+
   const goTo = (entry: HistoryEntry, past: HistoryEntry[], future: HistoryEntry[]) => {
     startUndoStep()
     const { activeMaskId } = get()
-    set({ ...entry, past, future, activeMaskId: entry.masks.some((m) => m.id === activeMaskId) ? activeMaskId : null })
+    set({
+      ...entry, ...turnTo(entry.rotation), past, future,
+      activeMaskId: entry.masks.some((m) => m.id === activeMaskId) ? activeMaskId : null,
+    })
   }
 
   return {
@@ -266,7 +277,7 @@ export const useEditorStore = create<EditorStore>()(
     })
   },
 
-  rotateImage: () => editStep({ rotation: (get().rotation + 90) % 360 }),
+  rotateImage: () => editStep(turnTo((get().rotation + 90) % 360)),
 
   setActiveTab: (tab) => set({ activeTab: tab }),
   setShowBeforeAfter: (show) => set({ showBeforeAfter: show }),

@@ -82,9 +82,9 @@ export interface EditorState {
   // UI
   activeTab: AdjustmentTab
   showBeforeAfter: boolean
-  zoom: number
-  panX: number
-  panY: number
+  zoom: number // 1 = the whole photo fits
+  panX: number // how far the photo is moved, as a part of its width (0 = in the middle)
+  panY: number // and of its height
   showHistogram: boolean
   isLoading: boolean
 

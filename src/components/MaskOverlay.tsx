@@ -75,24 +75,19 @@ export function MaskOverlay({ containerRef }: Props) {
 
   const shape = activeMask.shape
 
-  // Canvas display size (CSS pixels, letterboxed)
+  // Canvas display size (CSS pixels, letterboxed; a small photo isn't enlarged)
   const isRotated = rotation === 90 || rotation === 270
-  const imageAR = isRotated ? imageHeight / imageWidth : imageWidth / imageHeight
-  const containerAR = containerW / containerH
-  let canvasDisplayW: number, canvasDisplayH: number
-  if (containerAR > imageAR) {
-    canvasDisplayH = containerH
-    canvasDisplayW = canvasDisplayH * imageAR
-  } else {
-    canvasDisplayW = containerW
-    canvasDisplayH = canvasDisplayW / imageAR
-  }
+  const photoW = isRotated ? imageHeight : imageWidth
+  const photoH = isRotated ? imageWidth : imageHeight
+  const fit = Math.min(1, containerW / photoW, containerH / photoH)
+  const canvasDisplayW = photoW * fit
+  const canvasDisplayH = photoH * fit
 
   // Group transform: maps canvas-px space → SVG space (matching canvas CSS transform)
   const groupTransform = [
     `translate(${containerW / 2}, ${containerH / 2})`,
     `scale(${zoom})`,
-    `translate(${panX}, ${panY})`,
+    `translate(${panX * canvasDisplayW}, ${panY * canvasDisplayH})`,
     `translate(${-canvasDisplayW / 2}, ${-canvasDisplayH / 2})`,
   ].join(' ')
 
@@ -155,8 +150,8 @@ export function MaskOverlay({ containerRef }: Props) {
 
   // --- SVG point → canvas-px local coords ---
   const svgToCanvas = (svgX: number, svgY: number) => ({
-    lx: (svgX - containerW / 2) / zoom - panX + canvasDisplayW / 2,
-    ly: (svgY - containerH / 2) / zoom - panY + canvasDisplayH / 2,
+    lx: (svgX - containerW / 2) / zoom + (0.5 - panX) * canvasDisplayW,
+    ly: (svgY - containerH / 2) / zoom + (0.5 - panY) * canvasDisplayH,
   })
 
   // --- Event handlers ---
